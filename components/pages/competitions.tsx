@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Briefcase, Lock, Search, Users } from "lucide-react";
+import { ArrowLeft, Briefcase, Lock, Plus, Search, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/app-shell";
 import { RiskBadge } from "@/components/risk";
@@ -11,6 +11,7 @@ import type { Stage } from "@/lib/types";
 import { fmtDate } from "@/lib/utils";
 import { CommitteeMatrix } from "./risk-analysis";
 import { RankingTable, ReportDialog } from "./simulator";
+import { NewCompetitionDialog } from "./new-competition";
 
 const STAGES: Stage[] = ["Ariza qabul qilish", "Test", "Amaliy topshiriq", "Suhbat", "Yakunlangan"];
 
@@ -33,10 +34,13 @@ function CompetitionList() {
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState("all");
   const [org, setOrg] = useState("all");
-  const rows = useMemo(() => comps.filter((c) => (stage === "all" || c.stage === stage) && (org === "all" || c.orgId === org) && `${c.code} ${c.title}`.toLowerCase().includes(search.toLowerCase())), [comps, search, stage, org]);
+  const [creating, setCreating] = useState(false);
+  const rows = useMemo(() => comps.filter((c) => (stage === "all" || c.stage === stage) && (org === "all" || c.orgId === org) && `${c.code} ${c.title}`.toLowerCase().includes(search.toLowerCase())).sort((a, b) => Number(!!b.live) - Number(!!a.live)), [comps, search, stage, org]);
   return (
     <div className="space-y-5">
-      <PageHeader title="Tanlovlar" subtitle={s.allows("competitions:view_all") ? "Davlat tashkilotlaridagi ishga qabul tanlovlari (fiktiv)." : "Sizga biriktirilgan tanlovlar."} icon={Briefcase} />
+      <PageHeader title="Tanlovlar" subtitle={s.allows("competitions:view_all") ? "Davlat tashkilotlaridagi ishga qabul tanlovlari (fiktiv)." : "Sizga biriktirilgan tanlovlar."} icon={Briefcase}
+        actions={s.allows("settings:manage") ? <Button onClick={() => setCreating(true)}><Plus className="h-4 w-4" />{t("Yangi tanlov e'lon qilish")}</Button> : undefined} />
+      {creating && <NewCompetitionDialog open={creating} onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); navigate(`/tanlovlar?id=${id}`); }} />}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {STAGES.map((st) => <Card key={st} className="p-3"><div className="text-xs text-muted-foreground">{t(st)}</div><div className="text-xl font-semibold tabular-nums">{comps.filter((c) => c.stage === st).length}</div></Card>)}
       </div>
@@ -52,7 +56,7 @@ function CompetitionList() {
             {rows.map((c) => (
               <tr key={c.id} onClick={() => navigate(`/tanlovlar?id=${c.id}`)} className="cursor-pointer hover:bg-muted/40">
                 <Td className="font-mono text-xs font-semibold text-brand">{c.code}</Td>
-                <Td className="font-medium">{c.position}{c.simulated && <Badge variant="red" className="ml-1">SIM</Badge>}</Td>
+                <Td className="font-medium">{c.position}{c.simulated && <Badge variant="red" className="ml-1">SIM</Badge>}{c.live && <Badge variant="teal" className="ml-1">{t("Yangi")}</Badge>}</Td>
                 <Td className="max-w-[260px] truncate text-xs text-muted-foreground">{s.data.organizations.find((o) => o.id === c.orgId)?.name}</Td>
                 <Td><Badge variant={c.stage === "Yakunlangan" ? "navy" : "default"}>{c.finalized && <Lock className="h-3 w-3" />}{t(c.stage)}</Badge></Td>
                 <Td className="text-right tabular-nums">{s.data.candidates.filter((x) => x.competitionId === c.id).length}</Td>
@@ -88,6 +92,11 @@ function CompetitionDetail({ id }: { id: string }) {
             <p className="text-sm text-muted-foreground">{org?.name} · {t(org?.region ?? "")}</p>
           </div>
           <div className="flex items-center gap-2">
+            {comp.live && s.allows("settings:manage") && !comp.finalized && (
+              <Select aria-label={t("Bosqich")} value={comp.stage} onChange={(e) => s.setCompetitionStage(comp.id, e.target.value as Stage)}>
+                {STAGES.filter((st) => st !== "Amaliy topshiriq" && st !== "Yakunlangan").map((st) => <option key={st} value={st}>{t(st)}</option>)}
+              </Select>
+            )}
             {s.allows("risk:view") && <Link href={`/xavf-tahlili?id=${comp.id}`}><RiskBadge score={s.results[comp.id].score} /></Link>}
             {s.allows("reports:view") && <Button size="sm" variant="outline" onClick={() => setReport(true)}>{t("Hisobot")}</Button>}
           </div>
@@ -102,7 +111,7 @@ function CompetitionDetail({ id }: { id: string }) {
         <Card>
           <CardHeader><CardTitle>{t("E'lon qilingan baholash mezonlari")}</CardTitle><CardDescription>{t("Arizalar boshlanishidan oldin qulflangan")}</CardDescription></CardHeader>
           <CardContent className="space-y-3 text-sm">
-            {([["Yozma test", comp.weights.test, "#2a78d6"], ["Amaliy topshiriq", comp.weights.practical, "#1baf7a"], ["Suhbat", comp.weights.interview, "#6250d6"]] as const).map(([l, w, c]) => (
+            {([["Yozma test", comp.weights.test, "#2a78d6"], ["Amaliy topshiriq", comp.weights.practical, "#1baf7a"], ["Suhbat", comp.weights.interview, "#6250d6"]] as const).filter(([, w]) => w > 0).map(([l, w, c]) => (
               <div key={l}><div className="mb-1 flex justify-between"><span>{t(l)}</span><span className="font-semibold tabular-nums">{w}%</span></div><div className="h-2 rounded-full bg-muted"><div className="h-2 rounded-full" style={{ width: `${w}%`, background: c }} /></div></div>
             ))}
             <p className="pt-2 text-xs text-muted-foreground">{t("Suhbat mezonlari")}: {comp.interviewCriteria.map((c) => `${t(c.name)} (${c.weight}%)`).join(", ")}</p>

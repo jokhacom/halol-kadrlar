@@ -41,6 +41,7 @@ export const ROUTE_PERMISSION: Record<string, Permission> = {
   "/sozlamalar": "settings:manage",
   "/baholash": "evaluate",
   "/mening-arizalarim": "own_application:view",
+  "/test": "own_application:view",
 };
 
 export function homeFor(role: Role): string {

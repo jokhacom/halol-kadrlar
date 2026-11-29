@@ -2,7 +2,7 @@ import type { AuditEntry, COIDeclaration, Candidate, Competition, Evaluator } fr
 import { interviewMean, median, round1 } from "./scoring";
 
 export type RiskLevel = "past" | "orta" | "yuqori" | "kritik";
-export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5";
+export type RuleId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6";
 
 export const RULE_META: Record<RuleId, { title: string; short: string; category: string }> = {
   R1: { title: "Ballar o‘rtasidagi g‘ayrioddiy tafovut", short: "Ball tafovuti", category: "Ball tafovuti" },
@@ -10,6 +10,7 @@ export const RULE_META: Record<RuleId, { title: string; short: string; category:
   R3: { title: "Shubhali ball o‘zgartirish", short: "Ball o‘zgartirish", category: "Ball o‘zgartirish" },
   R4: { title: "Manfaatlar to‘qnashuvi ehtimoli", short: "Manfaatlar to‘qnashuvi", category: "Manfaatlar to‘qnashuvi" },
   R5: { title: "G‘ayrioddiy tanlov naqshlari", short: "Shubhali naqsh", category: "Shubhali naqsh" },
+  R6: { title: "Onlayn test yaxlitligi", short: "Test yaxlitligi", category: "Test yaxlitligi" },
 };
 
 export const RISK_LEVELS: { id: RiskLevel; label: string; min: number; max: number }[] = [
@@ -33,6 +34,7 @@ export interface RiskConfig {
   modification: { enabled: boolean; repeatThreshold: number; weight: number };
   coi: { enabled: boolean; weight: number };
   patterns: { enabled: boolean; concentrationDelta: number; minOccurrences: number; adjustmentDelta: number; minAdjustments: number; weight: number };
+  testIntegrity: { enabled: boolean; fastRatio: number; fastMinScore: number; tabSwitches: number; weight: number };
 }
 
 export const DEFAULT_RISK_CONFIG: RiskConfig = {
@@ -41,6 +43,7 @@ export const DEFAULT_RISK_CONFIG: RiskConfig = {
   modification: { enabled: true, repeatThreshold: 2, weight: 1 },
   coi: { enabled: true, weight: 1 },
   patterns: { enabled: true, concentrationDelta: 20, minOccurrences: 3, adjustmentDelta: 20, minAdjustments: 2, weight: 1 },
+  testIntegrity: { enabled: true, fastRatio: 0.15, fastMinScore: 70, tabSwitches: 3, weight: 1 },
 };
 
 export interface Indicator {
@@ -116,8 +119,9 @@ export function analyzeCompetition(input: RiskInput, cfg: RiskConfig = DEFAULT_R
   if (cfg.scoreGap.enabled) {
     for (const c of candidates) {
       const iv = interviewMean(c);
-      if (c.test == null || c.practical == null || iv == null) continue;
-      const written = (c.test + c.practical) / 2;
+      const usePractical = comp.weights.practical > 0;
+      if (c.test == null || (usePractical && c.practical == null) || iv == null) continue;
+      const written = usePractical ? (c.test + c.practical!) / 2 : c.test;
       const gap = written - iv;
       if (Math.abs(gap) >= cfg.scoreGap.threshold) {
         const pts = cap((30 + (Math.abs(gap) - cfg.scoreGap.threshold) * 1.1) * cfg.scoreGap.weight, 75);
@@ -132,7 +136,7 @@ export function analyzeCompetition(input: RiskInput, cfg: RiskConfig = DEFAULT_R
           evidence: [
             `Nomzod ${c.id}`,
             `Yozma test: ${c.test}/100`,
-            `Amaliy topshiriq: ${c.practical}/100`,
+            usePractical ? `Amaliy topshiriq: ${c.practical}/100` : "Amaliy topshiriq: tanlovda nazarda tutilmagan",
             `Suhbat (komissiya o‘rtachasi): ${round1(iv)}/100`,
             `Mustaqil baholar o‘rtachasi va suhbat farqi: ${round1(Math.abs(gap))} ball (chegara: ${cfg.scoreGap.threshold})`,
             gap > 0 ? "Yo‘nalish: suhbat bahosi mustaqil baholardan keskin past" : "Yo‘nalish: suhbat bahosi mustaqil baholardan keskin yuqori",
@@ -344,6 +348,51 @@ export function analyzeCompetition(input: RiskInput, cfg: RiskConfig = DEFAULT_R
     }
   }
 
+  // R6 — integrity of the built-in online test (timing and leaving the test window)
+  const tcfg = cfg.testIntegrity ?? DEFAULT_RISK_CONFIG.testIntegrity;
+  if (tcfg.enabled) {
+    for (const c of candidates) {
+      const m = c.testMeta;
+      if (!m || m.durationSec == null || c.test == null) continue;
+      const fastLimit = Math.round(m.timeLimitSec * tcfg.fastRatio);
+      if (m.durationSec < fastLimit && c.test >= tcfg.fastMinScore) {
+        ind.push({
+          rule: "R6",
+          code: "R6.1",
+          title: "Test g‘ayrioddiy tez va yuqori natija bilan yechilgan",
+          message: "Nomzod testni ajratilgan vaqtning juda kichik qismida yuqori ball bilan topshirgan.",
+          points: round1(cap(35 * tcfg.weight, 60)),
+          stage: "Test",
+          candidateId: c.id,
+          evidence: [
+            `Nomzod ${c.id}`,
+            `Test natijasi: ${c.test}/100 (${m.correct ?? "?"}/${m.total} to‘g‘ri)`,
+            `Sarflangan vaqt: ${m.durationSec} soniya, ajratilgan: ${m.timeLimitSec} soniya`,
+            `Chegara: ${fastLimit} soniyadan tez va kamida ${tcfg.fastMinScore} ball`,
+          ],
+        });
+        limitations.add("Testni tez yechish yuqori tayyorgarlik natijasi ham bo‘lishi mumkin — savollar oldindan oshkor bo‘lmaganini tekshiring.");
+      }
+      if ((m.tabSwitches ?? 0) >= tcfg.tabSwitches) {
+        ind.push({
+          rule: "R6",
+          code: "R6.2",
+          title: "Test vaqtida test oynasidan chiqish",
+          message: `Test davomida nomzod ${m.tabSwitches} marta test oynasidan chiqqan.`,
+          points: round1(cap((25 + (m.tabSwitches! - tcfg.tabSwitches) * 5) * tcfg.weight, 50)),
+          stage: "Test",
+          candidateId: c.id,
+          evidence: [
+            `Nomzod ${c.id}`,
+            `Oynadan chiqishlar soni: ${m.tabSwitches} (chegara: ${tcfg.tabSwitches})`,
+            `Test natijasi: ${c.test}/100, vaqt: ${m.durationSec} soniya`,
+          ],
+        });
+        limitations.add("Oynadan chiqish texnik sabablar (bildirishnoma, tarmoq) bilan ham bog‘liq bo‘lishi mumkin.");
+      }
+    }
+  }
+
   const score = combine(ind.map((i) => i.points));
   const level = levelOf(score);
 
@@ -353,7 +402,7 @@ export function analyzeCompetition(input: RiskInput, cfg: RiskConfig = DEFAULT_R
     confidence -= 0.2;
     limitations.add("Komissiya tarkibi 3 nafardan kam — statistik solishtirish cheklangan.");
   }
-  const missing = candidates.filter((c) => c.test == null || c.practical == null || c.interviews.length === 0).length;
+  const missing = candidates.filter((c) => c.test == null || (comp.weights.practical > 0 && c.practical == null) || c.interviews.length === 0).length;
   if (missing) {
     confidence -= Math.min(0.25, (missing / Math.max(1, candidates.length)) * 0.5);
     limitations.add(`${missing} nafar nomzod uchun baholar to‘liq emas.`);

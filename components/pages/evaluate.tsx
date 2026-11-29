@@ -14,7 +14,7 @@ export default function EvaluatePage() {
   const { t } = useI18n();
   const toast = useToast();
   const me = s.user?.evaluatorId ?? "";
-  const comps = s.data.competitions.filter((c) => c.committee.includes(me) && (c.stage === "Suhbat" || c.stage === "Yakunlangan"));
+  const comps = s.data.competitions.filter((c) => c.committee.includes(me) && (c.stage === "Suhbat" || c.stage === "Yakunlangan" || c.live)).sort((a, b) => Number(!!b.live) - Number(!!a.live));
   const [compId, setCompId] = useState(comps.find((c) => !c.finalized)?.id ?? comps[0]?.id ?? "");
   const comp = comps.find((c) => c.id === compId);
   const cands = useMemo(() => s.data.candidates.filter((c) => c.competitionId === compId), [s.data.candidates, compId]);
@@ -72,7 +72,7 @@ export default function EvaluatePage() {
                     <CardTitle>{cand.fullName} <span className="font-mono text-xs font-normal text-muted-foreground">{cand.id}</span></CardTitle>
                     {comp.finalized && <Badge variant="navy"><Lock className="h-3 w-3" />{t("Yakunlangan")}</Badge>}
                   </div>
-                  <CardDescription>{t("Yozma test")}: {cand.test ?? "—"} · {t("Amaliy topshiriq")}: {cand.practical ?? "—"}</CardDescription>
+                  <CardDescription>{t("Yozma test")}: {cand.test ?? "—"}{comp.weights.practical > 0 && <> · {t("Amaliy topshiriq")}: {cand.practical ?? "—"}</>}{cand.testMeta?.durationSec != null && <> · {cand.testMeta.durationSec} {t("soniya")}</>}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {recused ? <p className="rounded-xl border border-teal-600/30 bg-teal-50 p-3 text-sm dark:bg-teal-500/10">{t("Siz ushbu nomzod bo‘yicha manfaatlar to‘qnashuvini e'lon qilib, baholashdan chetlashgansiz.")}</p> : (

@@ -370,6 +370,8 @@ export function generateDemoData(seed = 2026): DemoDataset {
   const users: User[] = [
     { id: "U-CAND", username: "nomzod", fullName: hk1024.fullName, role: "candidate", candidateId: "HK-1024", active: true },
     { id: "U-COMM", username: "komissiya", fullName: evName("E01"), role: "committee", evaluatorId: "E01", orgId: "O1", active: true },
+    { id: "U-COMM2", username: "komissiya2", fullName: evName("E02"), role: "committee", evaluatorId: "E02", active: true },
+    { id: "U-COMM3", username: "komissiya3", fullName: evName("E03"), role: "committee", evaluatorId: "E03", active: true },
     { id: "A1", username: "auditor", fullName: AUDITORS[0].fullName, role: "auditor", active: true },
     { id: "A2", username: "auditor2", fullName: AUDITORS[1].fullName, role: "auditor", active: true },
     { id: "ADM", username: "admin", fullName: ADMIN.fullName, role: "admin", active: true },

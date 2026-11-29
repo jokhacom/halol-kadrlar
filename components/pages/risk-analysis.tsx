@@ -153,6 +153,7 @@ const RULE_DOC: Record<RuleId, { what: string; why: string }> = {
   R3: { what: "Yakunlangan baho o‘zgartirilsa, bitta baho takroran o‘zgartirilsa, sabab ko‘rsatilmasa yoki mezonlar arizalar boshlangandan keyin o‘zgartirilsa.", why: "Natijalarni yashirincha moslashtirish — eng keng tarqalgan manipulyatsiya usullaridan biri." },
   R4: { what: "A'zo e'lon qilgan yoki vakolatli reyestrda qayd etilgan munosabatga qaramay nomzodni baholasa.", why: "Manfaatlar to‘qnashuvi boshqarilmasa, qaror xolisligi shubha ostida qoladi." },
   R5: { what: "Bitta baholovchidan muntazam yuqori ballar, reytingni izohsiz o‘zgartirish, suhbat ballarini takroriy yirik tuzatish.", why: "Alohida holatda sezilmaydigan, lekin takrorlanuvchi naqshlar tizimli muammoni ko‘rsatadi." },
+  R6: { what: "Onlayn test ajratilgan vaqtning juda kichik qismida yuqori ball bilan yechilsa yoki nomzod test vaqtida oynadan bir necha marta chiqsa.", why: "Savollar oldindan oshkor bo‘lishi yoki tashqi yordamdan foydalanish testning xolisligini buzadi." },
 };
 
 function Rules() {
@@ -168,7 +169,7 @@ function Rules() {
         onChange={(e) => setCfg({ ...cfg, [path[0]]: { ...cfg[path[0]], [path[1]]: Math.max(min, Math.min(max, Number(e.target.value))) } })} />
     </div>
   );
-  const ruleKey: Record<RuleId, keyof RiskConfig> = { R1: "scoreGap", R2: "dispersion", R3: "modification", R4: "coi", R5: "patterns" };
+  const ruleKey: Record<RuleId, keyof RiskConfig> = { R1: "scoreGap", R2: "dispersion", R3: "modification", R4: "coi", R5: "patterns", R6: "testIntegrity" };
   return (
     <div className="space-y-4">
       {!editable && <p className="flex items-center gap-2 rounded-xl border border-border bg-muted/50 p-3 text-sm"><Info className="h-4 w-4" />{t("Qoidalarni faqat administrator o‘zgartira oladi (vazifalar taqsimoti). Har bir o‘zgarish audit jurnaliga yoziladi.")}</p>}
@@ -191,6 +192,7 @@ function Rules() {
                   {r === "R3" && <>{num(["modification", "repeatThreshold"], "Takroriy o‘zgarishlar soni", 2, 10)}{num(["modification", "weight"], "Vazn koeffitsienti", 0.1, 2, 0.1)}</>}
                   {r === "R4" && <>{num(["coi", "weight"], "Vazn koeffitsienti", 0.1, 2, 0.1)}</>}
                   {r === "R5" && <>{num(["patterns", "concentrationDelta"], "Yuqori ball farqi", 5, 60)}{num(["patterns", "minOccurrences"], "Minimal holatlar", 2, 10)}{num(["patterns", "adjustmentDelta"], "Yirik tuzatish (ball)", 5, 60)}{num(["patterns", "weight"], "Vazn koeffitsienti", 0.1, 2, 0.1)}</>}
+                  {r === "R6" && <>{num(["testIntegrity", "fastRatio"], "Tez yechish ulushi (0–1)", 0.05, 0.5, 0.05)}{num(["testIntegrity", "fastMinScore"], "Minimal ball (tez yechishda)", 30, 100)}{num(["testIntegrity", "tabSwitches"], "Oynadan chiqishlar soni", 1, 20)}{num(["testIntegrity", "weight"], "Vazn koeffitsienti", 0.1, 2, 0.1)}</>}
                 </div>
               </CardContent>
             </Card>

@@ -54,6 +54,9 @@ export interface Competition {
   finalizedAt?: string;
   overrides: RankingOverride[];
   simulated?: boolean;
+  /** Created live through the UI (admin "Yangi tanlov"): candidates apply and take the built-in test. */
+  live?: boolean;
+  testTimeLimitSec?: number;
 }
 
 export interface Interview {
@@ -85,6 +88,22 @@ export interface Candidate {
   interviews: Interview[];
   appeals: Appeal[];
   anonymized?: boolean;
+  /** Owner account for applications submitted through the UI. */
+  userId?: string;
+  appliedAt?: string;
+  testMeta?: TestMeta;
+}
+
+export interface TestMeta {
+  startedAt: string;
+  finishedAt?: string;
+  durationSec?: number;
+  timeLimitSec: number;
+  answers?: (number | null)[];
+  correct?: number;
+  total: number;
+  tabSwitches?: number;
+  timedOut?: boolean;
 }
 
 export interface COIDeclaration {
@@ -120,7 +139,12 @@ export type AuditAction =
   | "RULES_UPDATED"
   | "DATA_ANONYMIZED"
   | "PERSONAL_DATA_VIEWED"
-  | "LOGIN";
+  | "LOGIN"
+  | "USER_REGISTERED"
+  | "APPLICATION_SUBMITTED"
+  | "TEST_STARTED"
+  | "TEST_SUBMITTED"
+  | "STAGE_CHANGED";
 
 export interface AuditEntry {
   id: string;
@@ -198,4 +222,7 @@ export interface User {
   candidateId?: string;
   evaluatorId?: string;
   active: boolean;
+  /** Self-registered demo accounts live only in this browser; SHA-256 of the password. */
+  selfRegistered?: boolean;
+  localPasswordHash?: string;
 }

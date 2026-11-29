@@ -4,12 +4,14 @@ import { chainAudit, generateDemoData, type DemoDataset } from "./data";
 import { alertsFrom, analyzeCompetition, DEFAULT_RISK_CONFIG, type Alert, type RiskConfig, type RiskResult } from "./risk";
 import { can, type Permission } from "./rbac";
 import { criteriaWeightedScore } from "./scoring";
+import { fnvHash } from "./rng";
+import { DEFAULT_TEST_TIME_LIMIT_SEC, scoreTest, TEST_QUESTIONS } from "./test-bank";
 import type {
   AccessLog, AppealStatus, AuditEntry, COIDeclaration, Candidate, CaseStatus, Competition, InterviewCriterion,
-  InvestigationCase, Role, User, Weights,
+  InvestigationCase, Role, Stage, User, Weights,
 } from "./types";
 
-const KEY = "hk-state-v3";
+const KEY = "hk-state-v4";
 const STATIC_PREVIEW = process.env.NEXT_PUBLIC_STATIC_PREVIEW === "1";
 export const DEMO_PASSWORD = "Demo2026!";
 
@@ -79,6 +81,35 @@ interface StoreApi extends PersistState {
   removeSimulation: (competitionId: string) => void;
   replaceDeclarations: (competitionId: string, decls: COIDeclaration[]) => void;
   reset: () => void;
+  // Live end-to-end flow (UI-created competitions, applications and the built-in test)
+  myCandidates: Candidate[];
+  register: (args: { fullName: string; username: string; password: string }) => Promise<ActionResult>;
+  createCompetition: (args: NewCompetitionInput) => ActionResult & { id?: string };
+  setCompetitionStage: (competitionId: string, stage: Stage) => ActionResult;
+  applyToCompetition: (competitionId: string, info: { birthYear: number; phone: string }) => ActionResult & { candidateId?: string };
+  startTest: (candidateId: string) => ActionResult;
+  submitTest: (candidateId: string, answers: (number | null)[], tabSwitches: number, timedOut: boolean) => ActionResult & { score?: number };
+}
+
+export interface NewCompetitionInput {
+  title: string;
+  position: string;
+  orgId: string;
+  vacancies: number;
+  testWeight: number;
+  interviewCriteria: InterviewCriterion[];
+  committee: string[];
+  testTimeLimitSec: number;
+}
+
+async function hashLocalPassword(username: string, password: string): Promise<string> {
+  const input = `hk-local:${username}:${password}`;
+  try {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return `fnv-${fnvHash(input)}`;
+  }
 }
 
 const Ctx = createContext<StoreApi | null>(null);
@@ -92,7 +123,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) setState({ ...initialState(), ...JSON.parse(raw) });
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        setState({ ...initialState(), ...parsed, riskConfig: { ...DEFAULT_RISK_CONFIG, ...(parsed.riskConfig ?? {}) } });
+      }
     } catch {}
     setReady(true);
   }, []);
@@ -144,8 +178,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }).sort((a, b) => b.score - a.score);
   }, [results, state.data]);
 
+  const myCandidates = useMemo(
+    () => (user ? state.data.candidates.filter((c) => c.id === user.candidateId || c.userId === user.id) : []),
+    [state.data.candidates, user],
+  );
+
   const api: StoreApi = {
     ...state,
+    myCandidates,
     ready,
     user,
     role,
@@ -154,6 +194,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     allows,
     async login(username, password) {
       const u = stateRef.current.data.users.find((x) => x.username === username.trim().toLowerCase());
+      // Self-registered demo accounts exist only in this browser: verify locally.
+      if (u?.selfRegistered) {
+        const ok = u.active && u.localPasswordHash === (await hashLocalPassword(u.username, password));
+        if (!ok) return { ok: false, error: "Login yoki parol noto‘g‘ri." };
+        mutate((s) => appendAudit({ ...s, sessionUserId: u.id }, [{ ts: now(), actorId: u.id, actorName: u.fullName, role: u.role, action: "LOGIN", newValue: "local" }]));
+        return { ok: true };
+      }
       // Server mode: verify against the API (scrypt-hashed passwords, httpOnly session cookie)
       let serverOk: boolean | null = null;
       if (!STATIC_PREVIEW) try {
@@ -307,7 +354,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     submitAppeal(candidateId, text) {
-      if (!can(role, "appeal:submit") || user?.candidateId !== candidateId) return deny();
+      const owned = stateRef.current.data.candidates.find((c) => c.id === candidateId && (c.id === user?.candidateId || (!!user && c.userId === user.id)));
+      if (!can(role, "appeal:submit") || !owned) return deny();
       const clean = text.trim();
       if (clean.length < 20 || clean.length > 2000) return deny("Apellyatsiya matni 20–2000 belgi bo‘lishi kerak.");
       const cand = stateRef.current.data.candidates.find((c) => c.id === candidateId)!;
@@ -436,6 +484,118 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     reset() {
       const keep = stateRef.current.sessionUserId;
       setState({ ...initialState(), sessionUserId: keep });
+    },
+
+    async register({ fullName, username, password }) {
+      const name = fullName.trim().replace(/\s+/g, " ");
+      const login = username.trim().toLowerCase();
+      if (name.length < 5 || name.length > 80) return deny("F.I.Sh. 5–80 belgi bo‘lishi kerak.");
+      if (!/^[a-z0-9_.-]{3,30}$/.test(login)) return deny("Login 3–30 belgi: lotin harflari, raqamlar, _ . -");
+      if (password.length < 6 || password.length > 128) return deny("Parol kamida 6 belgi bo‘lishi kerak.");
+      if (stateRef.current.data.users.some((x) => x.username === login)) return deny("Bu login band.");
+      const hash = await hashLocalPassword(login, password);
+      const u: User = { id: `U-${Date.now().toString(36).toUpperCase()}`, username: login, fullName: name, role: "candidate", active: true, selfRegistered: true, localPasswordHash: hash };
+      mutate((st) => appendAudit({ ...st, sessionUserId: u.id, data: { ...st.data, users: [...st.data.users, u] } }, [
+        { ts: now(), actorId: u.id, actorName: u.fullName, role: "candidate", action: "USER_REGISTERED", newValue: login },
+        { ts: now(), actorId: u.id, actorName: u.fullName, role: "candidate", action: "LOGIN", newValue: "local" },
+      ]));
+      return { ok: true };
+    },
+
+    createCompetition(input) {
+      if (!can(role, "settings:manage")) return deny("Tanlovni faqat administrator e'lon qila oladi.");
+      const title = input.title.trim();
+      const position = input.position.trim();
+      if (title.length < 5 || title.length > 160) return deny("Tanlov nomi 5–160 belgi bo‘lishi kerak.");
+      if (position.length < 3 || position.length > 80) return deny("Lavozim 3–80 belgi bo‘lishi kerak.");
+      if (!stateRef.current.data.organizations.some((o) => o.id === input.orgId)) return deny("Tashkilotni tanlang.");
+      if (!Number.isInteger(input.vacancies) || input.vacancies < 1 || input.vacancies > 50) return deny("Bo‘sh o‘rinlar soni 1–50.");
+      if (!Number.isFinite(input.testWeight) || input.testWeight < 10 || input.testWeight > 90) return deny("Test vazni 10–90% oralig‘ida bo‘lishi kerak.");
+      const crit = input.interviewCriteria.filter((c) => c.name.trim());
+      if (!crit.length || crit.reduce((a, c) => a + c.weight, 0) !== 100) return deny("Suhbat mezonlari vaznlari yig‘indisi 100% bo‘lishi kerak.");
+      if (input.committee.length < 1 || new Set(input.committee).size !== input.committee.length) return deny("Komissiya a'zolarini tanlang (takrorlanmasin).");
+      const n = stateRef.current.data.competitions.filter((c) => c.live).length + 1;
+      const id = `L${String(n).padStart(2, "0")}`;
+      const a = actor();
+      const ts = now();
+      const weights: Weights = { test: input.testWeight, practical: 0, interview: 100 - input.testWeight };
+      const comp: Competition = {
+        id, code: `HK-2026-${String(n).padStart(3, "0")}`, title, position, orgId: input.orgId, vacancies: input.vacancies,
+        stage: "Ariza qabul qilish", createdAt: ts, createdBy: a.actorName, applicationsOpenedAt: ts, weights,
+        interviewCriteria: crit.map((c) => ({ name: c.name.trim(), weight: c.weight })), committee: input.committee, finalized: false, overrides: [],
+        live: true, testTimeLimitSec: Math.max(60, Math.min(3600, Math.round(input.testTimeLimitSec))),
+      };
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, competitions: [...st.data.competitions, comp] } }, [
+        { ...a, ts, action: "COMPETITION_CREATED", competitionId: id, newValue: `${title} — ${position}` },
+        { ...a, ts, action: "CRITERIA_CONFIGURED", competitionId: id, field: "Vaznlar", newValue: `Test ${weights.test}% / Suhbat ${weights.interview}%; suhbat mezonlari: ${comp.interviewCriteria.map((c) => `${c.name} ${c.weight}%`).join(", ")}` },
+      ]));
+      return { ok: true, id, message: "Tanlov e'lon qilindi. Nomzodlar endi ariza topshira oladi." };
+    },
+
+    setCompetitionStage(competitionId, stage) {
+      if (!can(role, "settings:manage")) return deny();
+      const comp = stateRef.current.data.competitions.find((c) => c.id === competitionId);
+      if (!comp || !comp.live) return deny("Tanlov topilmadi.");
+      if (comp.finalized) return deny("Tanlov yakunlangan.");
+      if (comp.stage === stage) return { ok: true };
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, competitions: st.data.competitions.map((c) => (c.id === competitionId ? { ...c, stage } : c)) } }, [
+        { ...a, ts: now(), action: "STAGE_CHANGED", competitionId, oldValue: comp.stage, newValue: stage },
+      ]));
+      return { ok: true };
+    },
+
+    applyToCompetition(competitionId, info) {
+      if (!user || !can(role, "own_application:view")) return deny("Ariza topshirish uchun nomzod sifatida kiring.");
+      const s = stateRef.current;
+      const comp = s.data.competitions.find((c) => c.id === competitionId);
+      if (!comp || !comp.live) return deny("Tanlov topilmadi.");
+      if (comp.finalized || !(comp.stage === "Ariza qabul qilish" || comp.stage === "Test")) return deny("Ushbu tanlovga arizalar qabuli yopilgan.");
+      if (s.data.candidates.some((c) => c.competitionId === competitionId && (c.userId === user.id || c.id === user.candidateId))) return deny("Siz bu tanlovga allaqachon ariza topshirgansiz.");
+      const year = Math.round(info.birthYear);
+      if (!(year >= 1950 && year <= new Date().getFullYear() - 18)) return deny("Tug‘ilgan yilni to‘g‘ri kiriting (kamida 18 yosh).");
+      const phone = info.phone.trim();
+      if (!/^\+?[0-9 ()-]{7,20}$/.test(phone)) return deny("Telefon raqamini to‘g‘ri kiriting.");
+      const maxNo = s.data.candidates.reduce((m, c) => Math.max(m, Number(c.id.replace(/\D/g, "")) || 0), 2000);
+      const id = `HK-${Math.max(2001, maxNo + 1)}`;
+      const cand: Candidate = { id, competitionId, fullName: user.fullName, birthYear: year, phone, test: null, practical: null, interviews: [], appeals: [], userId: user.id, appliedAt: now() };
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, candidates: [...st.data.candidates, cand] } }, [
+        { ...a, ts: now(), action: "APPLICATION_SUBMITTED", competitionId, candidateId: id, newValue: comp.code },
+      ]));
+      return { ok: true, candidateId: id, message: "Ariza qabul qilindi. Endi testni topshirishingiz mumkin." };
+    },
+
+    startTest(candidateId) {
+      const cand = stateRef.current.data.candidates.find((c) => c.id === candidateId && !!user && (c.userId === user.id || c.id === user.candidateId));
+      if (!cand || !can(role, "own_application:view")) return deny();
+      const comp = stateRef.current.data.competitions.find((c) => c.id === cand.competitionId);
+      if (!comp?.live) return deny("Bu tanlovda onlayn test nazarda tutilmagan.");
+      if (comp.finalized || comp.stage === "Suhbat" || comp.stage === "Yakunlangan") return deny("Test bosqichi yakunlangan.");
+      if (cand.testMeta) return cand.testMeta.finishedAt ? deny("Test faqat bir marta topshiriladi.") : { ok: true };
+      const a = actor();
+      const limit = comp.testTimeLimitSec ?? DEFAULT_TEST_TIME_LIMIT_SEC;
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, candidates: st.data.candidates.map((c) => (c.id === candidateId ? { ...c, testMeta: { startedAt: now(), timeLimitSec: limit, total: TEST_QUESTIONS.length } } : c)) } }, [
+        { ...a, ts: now(), action: "TEST_STARTED", competitionId: comp.id, candidateId, newValue: `${TEST_QUESTIONS.length} savol, ${Math.round(limit / 60)} daqiqa` },
+      ]));
+      return { ok: true };
+    },
+
+    submitTest(candidateId, answers, tabSwitches, timedOut) {
+      const cand = stateRef.current.data.candidates.find((c) => c.id === candidateId && !!user && (c.userId === user.id || c.id === user.candidateId));
+      if (!cand || !can(role, "own_application:view")) return deny();
+      const m = cand.testMeta;
+      if (!m) return deny("Test boshlanmagan.");
+      if (m.finishedAt) return deny("Test allaqachon topshirilgan.");
+      const finished = new Date();
+      const durationSec = Math.min(m.timeLimitSec, Math.max(1, Math.round((finished.getTime() - new Date(m.startedAt).getTime()) / 1000)));
+      const { correct, total, score } = scoreTest(answers);
+      const a = actor();
+      const meta = { ...m, finishedAt: finished.toISOString(), durationSec, answers, correct, total, tabSwitches: Math.max(0, Math.round(tabSwitches)), timedOut };
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, candidates: st.data.candidates.map((c) => (c.id === candidateId ? { ...c, test: score, testMeta: meta } : c)) } }, [
+        { ...a, ts: meta.finishedAt, action: "TEST_SUBMITTED", competitionId: cand.competitionId, candidateId, field: "Yozma test", newValue: String(score), reason: `${correct}/${total} to‘g‘ri; ${durationSec} soniya; oynadan chiqish: ${meta.tabSwitches}${timedOut ? "; vaqt tugadi" : ""}` },
+      ]));
+      return { ok: true, score, message: `Test topshirildi: ${score} ball.` };
     },
   };
 

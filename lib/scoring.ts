@@ -31,7 +31,9 @@ export function finalScore(c: Candidate, comp: Competition): ScoreBreakdown {
   const testPart = c.test != null ? (c.test * w.test) / 100 : 0;
   const practicalPart = c.practical != null ? (c.practical * w.practical) / 100 : 0;
   const interviewPart = iv != null ? (iv * w.interview) / 100 : 0;
-  const complete = c.test != null && c.practical != null && iv != null;
+  // A competition may be configured without a practical task (weight 0), e.g. live UI-created competitions.
+  const needsPractical = w.practical > 0;
+  const complete = c.test != null && (!needsPractical || c.practical != null) && iv != null;
   return {
     test: c.test,
     practical: c.practical,
