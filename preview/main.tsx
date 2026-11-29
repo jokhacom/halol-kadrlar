@@ -17,15 +17,18 @@ import Settings from "@/components/pages/settings";
 import Evaluate from "@/components/pages/evaluate";
 import Mine from "@/components/pages/my-applications";
 import TakeTest from "@/components/pages/take-test";
+import Assessment from "@/components/pages/assessment";
+import AssessmentsList from "@/components/pages/assessments-list";
 
 const ROUTES: Record<string, ComponentType> = {
   "/dashboard": Dashboard, "/tanlovlar": Competitions, "/nomzodlar": Candidates, "/xavf-tahlili": Risk, "/tekshiruv": Cases,
-  "/simulyator": Simulator, "/shaffoflik": Audit, "/hisobotlar": Reports, "/sozlamalar": Settings, "/baholash": Evaluate, "/mening-arizalarim": Mine, "/test": TakeTest,
+  "/simulyator": Simulator, "/shaffoflik": Audit, "/hisobotlar": Reports, "/sozlamalar": Settings, "/baholash": Evaluate, "/mening-arizalarim": Mine, "/test": TakeTest, "/baholar": AssessmentsList,
 };
 
 function Router() {
   const path = usePathname();
   if (path === "/kirish") return <Login />;
+  if (path === "/baho") return <Assessment />;
   const Page = ROUTES[path];
   if (!Page) return <Landing />;
   return <AppShell><Page key={path} /></AppShell>;

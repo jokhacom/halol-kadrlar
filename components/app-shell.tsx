@@ -14,11 +14,12 @@ import { useTheme } from "./providers";
 import { Button, Card } from "./ui/primitives";
 
 export const NAV: { href: string; label: string; icon: typeof Gauge; perm: Permission; group: string }[] = [
-  { href: "/mening-arizalarim", label: "Mening arizalarim", icon: UserRound, perm: "own_application:view", group: "Asosiy" },
-  { href: "/baholash", label: "Baholash", icon: ClipboardCheck, perm: "evaluate", group: "Asosiy" },
-  { href: "/dashboard", label: "Dashboard", icon: Gauge, perm: "dashboard:view", group: "Asosiy" },
-  { href: "/tanlovlar", label: "Tanlovlar", icon: Briefcase, perm: "competitions:view", group: "Asosiy" },
-  { href: "/nomzodlar", label: "Nomzodlar", icon: Users, perm: "candidates:view", group: "Asosiy" },
+  { href: "/baholar", label: "Nomzodlar bahosi", icon: ClipboardCheck, perm: "assessments:view", group: "Asosiy" },
+  { href: "/mening-arizalarim", label: "Mening arizalarim", icon: UserRound, perm: "own_application:view", group: "Tanlovlar" },
+  { href: "/baholash", label: "Baholash", icon: ClipboardCheck, perm: "evaluate", group: "Tanlovlar" },
+  { href: "/dashboard", label: "Dashboard", icon: Gauge, perm: "dashboard:view", group: "Tanlovlar" },
+  { href: "/tanlovlar", label: "Tanlovlar", icon: Briefcase, perm: "competitions:view", group: "Tanlovlar" },
+  { href: "/nomzodlar", label: "Nomzodlar", icon: Users, perm: "candidates:view", group: "Tanlovlar" },
   { href: "/xavf-tahlili", label: "AI Xavf tahlili", icon: ShieldAlert, perm: "risk:view", group: "Nazorat" },
   { href: "/tekshiruv", label: "Tekshiruv markazi", icon: FileSearch, perm: "cases:view", group: "Nazorat" },
   { href: "/simulyator", label: "Tanlov simulyatori", icon: Wand2, perm: "simulator:use", group: "Nazorat" },
@@ -119,26 +120,37 @@ export function AppShell({ children }: { children: ReactNode }) {
   const items = NAV.filter((n) => can(role, n.perm));
   const groups = [...new Set(items.map((i) => i.group))];
 
+  const renderGroup = (g: string) => (
+    <div key={g}>
+      <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-blue-200/50">{t(g)}</p>
+      <ul className="space-y-0.5">
+        {items.filter((i) => i.group === g).map((i) => {
+          const active = path === i.href || path.startsWith(i.href + "/");
+          return (
+            <li key={i.href}>
+              <Link href={i.href} className={cn("group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition", active ? "bg-white/10 font-medium text-white shadow-[inset_2px_0_0_#60a5fa]" : "text-blue-100/75 hover:bg-white/5 hover:text-white")}>
+                <i.icon className={cn("h-4 w-4", active ? "text-blue-300" : "text-blue-200/60 group-hover:text-blue-200")} />{t(i.label)}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+
   const sidebar = (
     <nav className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-5">
       <Link href="/" className="px-2"><Logo light /></Link>
-      {groups.map((g) => (
-        <div key={g}>
-          <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-blue-200/50">{t(g)}</p>
-          <ul className="space-y-0.5">
-            {items.filter((i) => i.group === g).map((i) => {
-              const active = path === i.href || path.startsWith(i.href + "/");
-              return (
-                <li key={i.href}>
-                  <Link href={i.href} className={cn("group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition", active ? "bg-white/10 font-medium text-white shadow-[inset_2px_0_0_#60a5fa]" : "text-blue-100/75 hover:bg-white/5 hover:text-white")}>
-                    <i.icon className={cn("h-4 w-4", active ? "text-blue-300" : "text-blue-200/60 group-hover:text-blue-200")} />{t(i.label)}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+      {store.role === "candidate" && (
+        <Link href="/baho" className="rounded-lg bg-brand px-3 py-2 text-center text-sm font-medium text-white hover:bg-brand/90">{t("Halollik bahosidan o‘tish")}</Link>
+      )}
+      {groups.filter((g) => g === "Asosiy").map((g) => renderGroup(g))}
+      {groups.some((g) => g !== "Asosiy") && (
+        <details className="group/more" open={groups.filter((g) => g !== "Asosiy").some((g) => items.some((i) => i.group === g && (path === i.href || path.startsWith(i.href + "/"))))}>
+          <summary className="cursor-pointer list-none rounded-lg px-3 py-2 text-sm text-blue-100/75 hover:bg-white/5 hover:text-white">{t("Yana (kengaytirilgan prototip)")} ▾</summary>
+          <div className="mt-3 space-y-5">{groups.filter((g) => g !== "Asosiy").map((g) => renderGroup(g))}</div>
+        </details>
+      )}
       <div className="mt-auto rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-blue-100/80">
         <div className="flex items-center gap-2 font-medium text-white">
           {store.serverMode ? <Server className="h-3.5 w-3.5 text-teal-300" /> : <FlaskConical className="h-3.5 w-3.5 text-amber-300" />}

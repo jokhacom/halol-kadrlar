@@ -6,6 +6,7 @@ import { can, type Permission } from "./rbac";
 import { criteriaWeightedScore } from "./scoring";
 import { fnvHash } from "./rng";
 import { DEFAULT_TEST_TIME_LIMIT_SEC, scoreTest, TEST_QUESTIONS } from "./test-bank";
+import { DEMO_ASSESSMENTS, type AssessmentInput } from "./integrity";
 import type {
   AccessLog, AppealStatus, AuditEntry, COIDeclaration, Candidate, CaseStatus, Competition, InterviewCriterion,
   InvestigationCase, Role, Stage, User, Weights,
@@ -17,6 +18,7 @@ export const DEMO_PASSWORD = "Demo2026!";
 
 export interface Template { id: string; name: string; weights: Weights; interviewCriteria: InterviewCriterion[] }
 export interface RetentionPolicy { personalDataDays: number; auditYears: number; accessLogDays: number }
+export interface Assessment { id: string; name: string; createdAt: string; input: AssessmentInput; demo?: boolean }
 
 interface PersistState {
   data: DemoDataset;
@@ -26,6 +28,7 @@ interface PersistState {
   templates: Template[];
   retention: RetentionPolicy;
   serverMode: boolean;
+  assessments: Assessment[];
 }
 
 function initialState(): PersistState {
@@ -40,6 +43,7 @@ function initialState(): PersistState {
     ],
     retention: { personalDataDays: 365, auditYears: 5, accessLogDays: 180 },
     serverMode: false,
+    assessments: DEMO_ASSESSMENTS.map((d) => ({ id: d.id, name: d.name, createdAt: "2026-11-28T09:00:00.000Z", input: d.input, demo: true })),
   };
 }
 
@@ -90,6 +94,7 @@ interface StoreApi extends PersistState {
   startTest: (candidateId: string) => ActionResult;
   submitTest: (candidateId: string, answers: (number | null)[], tabSwitches: number, timedOut: boolean) => ActionResult & { score?: number };
   importCompetition: (draft: ImportDraft) => ActionResult & { id?: string };
+  saveAssessment: (name: string, input: AssessmentInput) => ActionResult & { id?: string };
 }
 
 /** A competition with results as exported from an external recruitment system (demo ARGOS format). */
@@ -604,6 +609,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         { ...a, ts: now(), action: "TEST_STARTED", competitionId: comp.id, candidateId, newValue: `${TEST_QUESTIONS.length} savol, ${Math.round(limit / 60)} daqiqa` },
       ]));
       return { ok: true };
+    },
+
+    saveAssessment(name, input) {
+      const clean = name.trim().replace(/\s+/g, " ");
+      if (clean.length < 2 || clean.length > 80) return deny("Ismni kiriting (2–80 belgi).");
+      if (input.essay.length > 5000 || input.interview.some((x) => x.length > 3000)) return deny("Matn juda uzun.");
+      const id = `HB-${Date.now().toString(36).toUpperCase()}`;
+      const a = actor();
+      const ts = now();
+      mutate((st) => appendAudit({ ...st, assessments: [{ id, name: clean, createdAt: ts, input }, ...st.assessments] }, [
+        { ...a, ...(a.actorId === "anon" ? { actorName: clean, role: "candidate" as const } : {}), ts, action: "ASSESSMENT_SUBMITTED", field: id, newValue: clean },
+      ]));
+      return { ok: true, id };
     },
 
     importCompetition(draft) {

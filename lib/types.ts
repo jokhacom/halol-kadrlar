@@ -147,7 +147,8 @@ export type AuditAction =
   | "TEST_STARTED"
   | "TEST_SUBMITTED"
   | "STAGE_CHANGED"
-  | "DATA_IMPORTED";
+  | "DATA_IMPORTED"
+  | "ASSESSMENT_SUBMITTED";
 
 export interface AuditEntry {
   id: string;

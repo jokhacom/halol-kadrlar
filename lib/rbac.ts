@@ -4,17 +4,17 @@ export type Permission =
   | "dashboard:view" | "competitions:view" | "competitions:view_all" | "candidates:view" | "candidates:pii"
   | "risk:view" | "risk:configure" | "cases:view" | "cases:manage" | "audit:view" | "audit:view_all"
   | "access_logs:view" | "reports:view" | "settings:manage" | "evaluate" | "coi:declare"
-  | "own_application:view" | "appeal:submit" | "appeal:review" | "simulator:use";
+  | "own_application:view" | "appeal:submit" | "appeal:review" | "simulator:use" | "assessments:view";
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   candidate: ["own_application:view", "appeal:submit", "simulator:use"],
-  committee: ["competitions:view", "evaluate", "coi:declare", "audit:view", "simulator:use"],
+  committee: ["assessments:view", "competitions:view", "evaluate", "coi:declare", "audit:view", "simulator:use"],
   auditor: [
-    "dashboard:view", "competitions:view", "competitions:view_all", "candidates:view", "risk:view", "cases:view",
+    "assessments:view", "dashboard:view", "competitions:view", "competitions:view_all", "candidates:view", "risk:view", "cases:view",
     "cases:manage", "audit:view", "audit:view_all", "reports:view", "simulator:use",
   ],
   admin: [
-    "dashboard:view", "competitions:view", "competitions:view_all", "candidates:view", "candidates:pii", "risk:view",
+    "assessments:view", "dashboard:view", "competitions:view", "competitions:view_all", "candidates:view", "candidates:pii", "risk:view",
     "risk:configure", "cases:view", "audit:view", "audit:view_all", "access_logs:view", "reports:view",
     "settings:manage", "appeal:review", "simulator:use",
   ],
@@ -42,10 +42,11 @@ export const ROUTE_PERMISSION: Record<string, Permission> = {
   "/baholash": "evaluate",
   "/mening-arizalarim": "own_application:view",
   "/test": "own_application:view",
+  "/baholar": "assessments:view",
 };
 
 export function homeFor(role: Role): string {
-  return { candidate: "/mening-arizalarim", committee: "/baholash", auditor: "/dashboard", admin: "/dashboard" }[role];
+  return { candidate: "/baho", committee: "/baholar", auditor: "/baholar", admin: "/baholar" }[role];
 }
 
 /** Data minimisation: pseudonymise a name for roles that don't need identity. */

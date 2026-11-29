@@ -74,6 +74,8 @@ const RU: Record<string, string> = {
   "Tekshiruv ishini ochish, baholash tarixi va izohlarni mustaqil tahlil qilish.": "Открыть дело проверки, независимо проанализировать историю оценок и комментарии.",
   "Zudlik bilan mustaqil tekshiruv. Natijalarni e'lon qilishni tekshiruv yakunigacha to‘xtatib turish tavsiya etiladi (faqat inson qarori bilan).": "Срочная независимая проверка. Рекомендуется приостановить объявление результатов до её завершения (только решением человека).",
   "tekshiruv ochish": "открыть проверку", "Tekshiruv ishi ochildi": "Дело проверки открыто",
+  "Nomzodlar bahosi": "Оценки кандидатов", "Asosiy": "Главное", "Yana (kengaytirilgan prototip)": "Ещё (расширенный прототип)",
+  "Nazorat": "Контроль", "Shaffoflik": "Прозрачность", "Tizim": "Система", "Halollik bahosidan o‘tish": "Пройти оценку",
   "Amaliy topshiriq": "Практическое задание", Suhbat: "Собеседование", "Manfaatlar to‘qnashuvini e'lon qilish": "Заявить о конфликте интересов",
 };
 
@@ -87,7 +89,7 @@ interface I18nCtx { lang: Lang; setLang: (l: Lang) => void; t: (s: string) => st
 const Ctx = createContext<I18nCtx>({ lang: "uz", setLang: () => {}, t: (s) => s });
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>("uz");
+  const [lang, setLangState] = useState<Lang>("ru");
   useEffect(() => {
     try {
       const l = localStorage.getItem("hk-lang") as Lang | null;
