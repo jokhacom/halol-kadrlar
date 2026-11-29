@@ -3,7 +3,9 @@ import { AlertOctagon, ArrowUpRight, Briefcase, CheckCircle2, FileSearch, Gauge,
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/app-shell";
 import { Donut, LevelStackedBar, ScoreScatter, SimpleBar } from "@/components/charts";
-import { RiskBadge, StatusBadge } from "@/components/risk";
+import { LEVEL_COLOR, RiskBadge, StatusBadge } from "@/components/risk";
+import { plainReason, ruleName, useL } from "@/components/why-risk";
+import { levelOf } from "@/lib/risk";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Select, Table, Td, Th } from "@/components/ui/primitives";
 import { alertReviewStatus, computeAnalytics } from "@/lib/analytics";
 import { useI18n } from "@/lib/i18n";
@@ -63,6 +65,8 @@ export default function DashboardPage() {
           <ArrowUpRight className="h-4 w-4 text-muted-foreground" />
         </Link>
       )}
+
+      <TopRisks compIds={filtered.data.competitions.map((c) => c.id)} />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {kpis.map((k, i) => (
@@ -132,5 +136,47 @@ export default function DashboardPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/** "Why is it risky?" — the top competitions with their risk % and the plain-language reasons, one click to details. */
+function TopRisks({ compIds }: { compIds: string[] }) {
+  const s = useStore();
+  const { lang, t } = useI18n();
+  const L = useL();
+  const top = compIds.map((id) => s.results[id]).filter((r) => r && r.score > 0).sort((a, b) => b.score - a.score).slice(0, 5);
+  if (!top.length) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-red-600" />{L("Eng xavfli tanlovlar va nima uchun", "Самые рискованные конкурсы и почему")}</CardTitle>
+        <CardDescription>{L("Foiz qaysi qoidalardan va qancha balldan yig‘ilganini ko‘rish uchun qatorni bosing.", "Нажмите на строку, чтобы увидеть, из каких правил и баллов сложился процент.")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {top.map((r) => {
+          const comp = s.data.competitions.find((c) => c.id === r.competitionId)!;
+          const ctx = { comp, candidates: s.data.candidates.filter((c) => c.competitionId === comp.id), audit: s.data.audit, evaluators: s.data.evaluators };
+          const fired = r.indicators.filter((i) => !i.informational && i.points > 0);
+          const color = LEVEL_COLOR[levelOf(r.score)];
+          return (
+            <Link key={comp.id} href={`/xavf-tahlili?id=${comp.id}`} className="flex gap-4 rounded-xl border border-border p-3 transition hover:border-brand/40 hover:shadow-md">
+              <div className="w-20 shrink-0 text-center">
+                <div className="text-3xl font-bold tabular-nums" style={{ color }}>{r.score}%</div>
+                <div className="font-mono text-[11px] text-muted-foreground">{comp.code}</div>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{comp.title}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {fired.slice(0, 2).map((i, k) => (
+                    <li key={k} className="text-xs"><b className="tabular-nums" style={{ color: LEVEL_COLOR[levelOf(i.points)] }}>+{Math.round(i.points)}</b> <span className="font-medium">{ruleName(lang, i.rule, t)}:</span> <span className="text-muted-foreground">{plainReason(i, ctx, lang)}</span></li>
+                  ))}
+                  {fired.length > 2 && <li className="text-xs text-brand">{L(`yana ${fired.length - 2} ta sabab →`, `ещё ${fired.length - 2} причин(ы) →`)}</li>}
+                </ul>
+              </div>
+            </Link>
+          );
+        })}
+      </CardContent>
+    </Card>
   );
 }

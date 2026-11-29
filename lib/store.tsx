@@ -89,6 +89,31 @@ interface StoreApi extends PersistState {
   applyToCompetition: (competitionId: string, info: { birthYear: number; phone: string }) => ActionResult & { candidateId?: string };
   startTest: (candidateId: string) => ActionResult;
   submitTest: (candidateId: string, answers: (number | null)[], tabSwitches: number, timedOut: boolean) => ActionResult & { score?: number };
+  importCompetition: (draft: ImportDraft) => ActionResult & { id?: string };
+}
+
+/** A competition with results as exported from an external recruitment system (demo ARGOS format). */
+export interface ImportDraft {
+  title: string;
+  orgId: string;
+  committee: string[];
+  rows: { fullName: string; test: number; interviews: (number | null)[]; relationWith?: number }[];
+}
+
+export function buildImported(draft: ImportDraft, id: string, n: number, ts: string, by: string): { comp: Competition; candidates: Candidate[]; declarations: COIDeclaration[] } {
+  const comp: Competition = {
+    id, code: `ARG-2026-${String(n).padStart(3, "0")}`, title: draft.title.trim() || "ARGOS tanlovi", orgId: draft.orgId, position: draft.title.trim().split(" ").slice(0, 3).join(" ") || "Mutaxassis",
+    vacancies: 1, stage: "Yakunlangan", createdAt: ts, createdBy: by, applicationsOpenedAt: ts, weights: { test: 50, practical: 0, interview: 50 },
+    interviewCriteria: [{ name: "Umumiy baho", weight: 100 }], committee: draft.committee, finalized: true, finalizedAt: ts, overrides: [], source: "argos",
+  };
+  const candidates: Candidate[] = draft.rows.map((r, i) => ({
+    id: `${id}-${String(i + 1).padStart(2, "0")}`, competitionId: id, fullName: r.fullName, birthYear: 0, phone: "—", test: r.test, practical: null, appeals: [],
+    interviews: r.interviews.flatMap((sc, k) => (sc == null || !draft.committee[k] ? [] : [{ evaluatorId: draft.committee[k], score: sc, comment: "ARGOS", submittedAt: ts }])),
+  }));
+  const declarations: COIDeclaration[] = draft.rows.flatMap((r, i) => (r.relationWith == null || !draft.committee[r.relationWith] ? [] : [{
+    id: `MT-${id}-${i}`, evaluatorId: draft.committee[r.relationWith], competitionId: id, candidateId: candidates[i].id, relation: "Qarindosh (deklaratsiya)", description: "ARGOS importi", declaredAt: ts, recused: false, source: "self" as const,
+  }]));
+  return { comp, candidates, declarations };
 }
 
 export interface NewCompetitionInput {
@@ -579,6 +604,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         { ...a, ts: now(), action: "TEST_STARTED", competitionId: comp.id, candidateId, newValue: `${TEST_QUESTIONS.length} savol, ${Math.round(limit / 60)} daqiqa` },
       ]));
       return { ok: true };
+    },
+
+    importCompetition(draft) {
+      if (!can(role, "cases:manage") && !can(role, "settings:manage")) return deny();
+      if (!draft.rows.length) return deny("Kamida bitta nomzod qatori kerak.");
+      if (draft.rows.length > 200) return deny("200 tadan ko‘p qator bo‘lmasin.");
+      const n = stateRef.current.data.competitions.filter((c) => c.source === "argos").length + 1;
+      const id = `A${String(n).padStart(2, "0")}`;
+      const a = actor();
+      const ts = now();
+      const { comp, candidates, declarations } = buildImported(draft, id, n, ts, a.actorName);
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, competitions: [...st.data.competitions, comp], candidates: [...st.data.candidates, ...candidates], declarations: [...st.data.declarations, ...declarations] } }, [
+        { ...a, ts, action: "DATA_IMPORTED", competitionId: id, newValue: `${comp.title}: ${candidates.length} nomzod`, reason: "ARGOS eksporti (demo)" },
+        ...candidates.map((c) => ({ ...a, ts, action: "DATA_IMPORTED" as const, competitionId: id, candidateId: c.id, newValue: `test ${c.test}; suhbat ${c.interviews.map((i) => i.score).join("/")}` })),
+      ]));
+      return { ok: true, id };
     },
 
     submitTest(candidateId, answers, tabSwitches, timedOut) {

@@ -57,6 +57,8 @@ export interface Competition {
   /** Created live through the UI (admin "Yangi tanlov"): candidates apply and take the built-in test. */
   live?: boolean;
   testTimeLimitSec?: number;
+  /** Data imported from an external recruitment system (e.g. ARGOS vacancy portal export, demo). */
+  source?: "argos";
 }
 
 export interface Interview {
@@ -144,7 +146,8 @@ export type AuditAction =
   | "APPLICATION_SUBMITTED"
   | "TEST_STARTED"
   | "TEST_SUBMITTED"
-  | "STAGE_CHANGED";
+  | "STAGE_CHANGED"
+  | "DATA_IMPORTED";
 
 export interface AuditEntry {
   id: string;

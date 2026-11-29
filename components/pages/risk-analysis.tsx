@@ -3,6 +3,8 @@ import { Ban, BookOpen, FilePlus2, Info, Scale, Search, Settings2, ShieldAlert, 
 import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/app-shell";
 import { RiskBadge, RiskExplanation, StatusBadge } from "@/components/risk";
+import { HowRiskWorks, useL, WhyRiskFor } from "@/components/why-risk";
+import { ImportDialog } from "./import-competition";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label, Select, Table, Tabs, Td, Th, useToast } from "@/components/ui/primitives";
 import { useI18n } from "@/lib/i18n";
 import { Link, useNavigate, useQuery } from "@/lib/nav";
@@ -43,7 +45,16 @@ function Analysis() {
   const compAlerts = s.alerts.filter((a) => a.competitionId === comp?.id);
   const cands = s.data.candidates.filter((c) => c.competitionId === comp?.id);
 
+  const L = useL();
+  const [importing, setImporting] = useState(false);
+  const [tech, setTech] = useState(false);
   return (
+    <div className="space-y-6">
+    <div className="flex flex-col gap-3 md:flex-row md:items-start">
+      <div className="flex-1"><HowRiskWorks /></div>
+      {(s.allows("cases:manage") || s.allows("settings:manage")) && <Button onClick={() => setImporting(true)} className="shrink-0"><FilePlus2 className="h-4 w-4" />{L("Ma'lumot kiritish / ARGOS importi", "Ввести данные / импорт из ARGOS")}</Button>}
+    </div>
+    {importing && <ImportDialog open={importing} onClose={() => setImporting(false)} onSaved={(id) => { setImporting(false); navigate(`/xavf-tahlili?id=${id}`); }} />}
     <div className="grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
       <Card className="lg:sticky lg:top-20 lg:max-h-[calc(100vh-7rem)] lg:self-start lg:overflow-hidden">
         <div className="space-y-2 border-b border-border p-3">
@@ -55,7 +66,7 @@ function Analysis() {
             <li key={c.id}>
               <button onClick={() => navigate(`/xavf-tahlili?id=${c.id}`)} className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition", c.id === selId ? "bg-brand-50 ring-1 ring-brand/20 dark:bg-brand/15" : "hover:bg-muted")}>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-sm font-medium">{c.code}{c.simulated && <Badge variant="red" className="px-1.5 py-0 text-[10px]">SIM</Badge>}</div>
+                  <div className="flex items-center gap-1.5 text-sm font-medium">{c.code}{c.simulated && <Badge variant="red" className="px-1.5 py-0 text-[10px]">SIM</Badge>}{c.source === "argos" && <Badge variant="navy" className="px-1.5 py-0 text-[10px]">ARGOS</Badge>}{c.live && <Badge variant="teal" className="px-1.5 py-0 text-[10px]">LIVE</Badge>}</div>
                   <div className="truncate text-xs text-muted-foreground">{c.title}</div>
                 </div>
                 <RiskBadge score={r.score} className="shrink-0" />
@@ -86,8 +97,10 @@ function Analysis() {
                 {!s.allows("cases:manage") && compCases.map((cs) => <Link key={cs.id} href={`/tekshiruv?id=${cs.id}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-xs">{cs.id} <StatusBadge status={cs.status} /></Link>)}
               </div>
             </CardHeader>
-            <CardContent>
-              <RiskExplanation key={comp.id} result={result} status={compCases[0] ? <StatusBadge status={compCases[0].status} /> : <Badge variant="neutral">{t(compAlerts.length ? "Ko‘rib chiqilmagan" : "Signal yo‘q")}</Badge>} />
+            <CardContent className="space-y-4">
+              <WhyRiskFor key={comp.id} compId={comp.id} />
+              <button onClick={() => setTech(!tech)} className="text-sm font-medium text-brand hover:underline">{tech ? L("Texnik tafsilotlarni yashirish", "Скрыть технические детали") : L("Texnik tafsilotlar: barcha dalillar, ishonchlilik, cheklovlar", "Технические детали: все доказательства, достоверность, ограничения")}</button>
+              {tech && <RiskExplanation key={`${comp.id}-tech`} result={result} status={compCases[0] ? <StatusBadge status={compCases[0].status} /> : <Badge variant="neutral">{t(compAlerts.length ? "Ko‘rib chiqilmagan" : "Signal yo‘q")}</Badge>} />}
             </CardContent>
           </Card>
 
@@ -98,6 +111,7 @@ function Analysis() {
         </div>
       )}
       {toast.node}
+    </div>
     </div>
   );
 }

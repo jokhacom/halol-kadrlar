@@ -69,6 +69,11 @@ const RU: Record<string, string> = {
   "Saqlash muddati": "Срок хранения", "Kirish jurnali": "Журнал доступа", "Yaxlitlikni tekshirish": "Проверить целостность",
   "Nomzodlar soni": "Число кандидатов", "Bosqich": "Этап", "Komissiya": "Комиссия", "Yakuniy ball": "Итоговый балл", "O‘rin": "Место",
   "Apellyatsiya": "Апелляция", "Apellyatsiya yuborish": "Подать апелляцию", "Yozma test": "Письменный тест",
+  "Rejali monitoring. Qo‘shimcha harakat talab etilmaydi.": "Плановый мониторинг. Дополнительных действий не требуется.",
+  "Komissiyadan yozma izoh so‘rash va auditor tomonidan ko‘rib chiqish.": "Запросить у комиссии письменное объяснение и передать на рассмотрение аудитору.",
+  "Tekshiruv ishini ochish, baholash tarixi va izohlarni mustaqil tahlil qilish.": "Открыть дело проверки, независимо проанализировать историю оценок и комментарии.",
+  "Zudlik bilan mustaqil tekshiruv. Natijalarni e'lon qilishni tekshiruv yakunigacha to‘xtatib turish tavsiya etiladi (faqat inson qarori bilan).": "Срочная независимая проверка. Рекомендуется приостановить объявление результатов до её завершения (только решением человека).",
+  "tekshiruv ochish": "открыть проверку", "Tekshiruv ishi ochildi": "Дело проверки открыто",
   "Amaliy topshiriq": "Практическое задание", Suhbat: "Собеседование", "Manfaatlar to‘qnashuvini e'lon qilish": "Заявить о конфликте интересов",
 };
 

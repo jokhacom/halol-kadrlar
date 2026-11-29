@@ -105,7 +105,7 @@ export function Tabs<T extends string>({ tabs, value, onChange, className }: { t
   );
 }
 
-export function Dialog({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: React.ReactNode; children: React.ReactNode; wide?: boolean }) {
+export function Dialog({ open, onClose, title, children, wide, xl }: { open: boolean; onClose: () => void; title: React.ReactNode; children: React.ReactNode; wide?: boolean; xl?: boolean }) {
   React.useEffect(() => {
     if (!open) return;
     const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -115,7 +115,7 @@ export function Dialog({ open, onClose, title, children, wide }: { open: boolean
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy-950/50 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" className={cn("max-h-[92vh] w-full animate-fade-in overflow-y-auto rounded-t-2xl border border-border bg-card shadow-2xl sm:rounded-2xl", wide ? "sm:max-w-3xl" : "sm:max-w-lg")} onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" className={cn("max-h-[92vh] w-full animate-fade-in overflow-y-auto rounded-t-2xl border border-border bg-card shadow-2xl sm:rounded-2xl", xl ? "sm:max-w-6xl" : wide ? "sm:max-w-3xl" : "sm:max-w-lg")} onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-card px-5 py-4">
           <h2 className="font-semibold">{title}</h2>
           <button onClick={onClose} className="rounded-md p-1 hover:bg-muted" aria-label="Yopish"><X className="h-4 w-4" /></button>

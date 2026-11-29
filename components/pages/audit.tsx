@@ -19,7 +19,7 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   ROLE_CHANGED: "Foydalanuvchi huquqi o‘zgardi", TEMPLATE_UPDATED: "Sozlama o‘zgardi", RULES_UPDATED: "Xavf qoidalari o‘zgardi",
   DATA_ANONYMIZED: "Ma'lumotlar anonimlashtirildi", PERSONAL_DATA_VIEWED: "Shaxsiy ma'lumot ko‘rildi", LOGIN: "Tizimga kirish",
   USER_REGISTERED: "Ro‘yxatdan o‘tdi", APPLICATION_SUBMITTED: "Ariza topshirildi", TEST_STARTED: "Test boshlandi",
-  TEST_SUBMITTED: "Test topshirildi", STAGE_CHANGED: "Tanlov bosqichi o‘zgardi",
+  TEST_SUBMITTED: "Test topshirildi", STAGE_CHANGED: "Tanlov bosqichi o‘zgardi", DATA_IMPORTED: "Ma'lumot import qilindi",
 };
 const SENSITIVE: AuditAction[] = ["SCORE_MODIFIED", "CRITERIA_MODIFIED", "RANKING_OVERRIDE"];
 
