@@ -1,0 +1,206 @@
+// HALOL KADRLAR — PostgreSQL schema (prototype).
+// The running prototype uses an in-memory store (lib/server/db.ts) seeded with fictional data.
+// This schema mirrors those entities for a persistent deployment: `npx prisma db push`.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CANDIDATE
+  COMMITTEE
+  AUDITOR
+  ADMIN
+}
+
+enum CaseStatus {
+  YANGI
+  TEKSHIRILMOQDA
+  IZOH_SORALGAN
+  XAVF_TASDIQLANMADI
+  QOSHIMCHA_TEKSHIRUV
+  YAKUNLANDI
+}
+
+model Organization {
+  id           String        @id
+  name         String
+  type         String
+  region       String
+  competitions Competition[]
+  evaluators   Evaluator[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String // scrypt$salt$key
+  fullName     String
+  role         Role
+  active       Boolean  @default(true)
+  evaluatorId  String?  @unique
+  candidateId  String?  @unique
+  createdAt    DateTime @default(now())
+}
+
+model Evaluator {
+  id           String          @id
+  fullName     String
+  position     String
+  orgId        String
+  organization Organization    @relation(fields: [orgId], references: [id])
+  interviews   Interview[]
+  committees   CommitteeSeat[]
+  declarations COIDeclaration[]
+}
+
+model Competition {
+  id                   String           @id
+  code                 String           @unique
+  title                String
+  position             String
+  vacancies            Int
+  stage                String
+  orgId                String
+  organization         Organization     @relation(fields: [orgId], references: [id])
+  weightTest           Int
+  weightPractical      Int
+  weightInterview      Int
+  interviewCriteria    Json
+  applicationsOpenedAt DateTime
+  finalized            Boolean          @default(false)
+  finalizedAt          DateTime?
+  createdBy            String
+  createdAt            DateTime         @default(now())
+  committee            CommitteeSeat[]
+  candidates           Candidate[]
+  overrides            RankingOverride[]
+  declarations         COIDeclaration[]
+  cases                InvestigationCase[]
+}
+
+model CommitteeSeat {
+  competitionId String
+  evaluatorId   String
+  isChair       Boolean     @default(false)
+  competition   Competition @relation(fields: [competitionId], references: [id])
+  evaluator     Evaluator   @relation(fields: [evaluatorId], references: [id])
+
+  @@id([competitionId, evaluatorId])
+}
+
+model Candidate {
+  id            String      @id
+  competitionId String
+  competition   Competition @relation(fields: [competitionId], references: [id])
+  fullName      String // personal data: encrypt at rest, anonymise after retention period
+  birthYear     Int?
+  phone         String?
+  test          Float?
+  practical     Float?
+  anonymized    Boolean     @default(false)
+  interviews    Interview[]
+  appeals       Appeal[]
+}
+
+model Interview {
+  id             String    @id @default(cuid())
+  candidateId    String
+  evaluatorId    String
+  score          Float
+  criteriaScores Json?
+  comment        String
+  submittedAt    DateTime  @default(now())
+  candidate      Candidate @relation(fields: [candidateId], references: [id])
+  evaluator      Evaluator @relation(fields: [evaluatorId], references: [id])
+
+  @@unique([candidateId, evaluatorId])
+}
+
+model COIDeclaration {
+  id            String      @id @default(cuid())
+  evaluatorId   String
+  competitionId String
+  candidateId   String?
+  relation      String
+  description   String
+  recused       Boolean
+  source        String // "self" | "registry" (authorised, lawfully obtained only)
+  declaredAt    DateTime    @default(now())
+  evaluator     Evaluator   @relation(fields: [evaluatorId], references: [id])
+  competition   Competition @relation(fields: [competitionId], references: [id])
+}
+
+model RankingOverride {
+  id            String      @id @default(cuid())
+  competitionId String
+  candidateId   String
+  fromRank      Int
+  toRank        Int
+  by            String
+  reason        String?
+  ts            DateTime    @default(now())
+  competition   Competition @relation(fields: [competitionId], references: [id])
+}
+
+model Appeal {
+  id          String    @id
+  candidateId String
+  text        String
+  status      String
+  response    String?
+  submittedAt DateTime  @default(now())
+  candidate   Candidate @relation(fields: [candidateId], references: [id])
+}
+
+model InvestigationCase {
+  id              String      @id
+  alertKey        String      @unique
+  competitionId   String
+  category        String
+  assignedAuditor String
+  status          CaseStatus  @default(YANGI)
+  outcome         String?
+  notes           Json        @default("[]")
+  createdAt       DateTime    @default(now())
+  competition     Competition @relation(fields: [competitionId], references: [id])
+}
+
+/// Append-only. Revoke UPDATE/DELETE for the app role and add a trigger that rejects them.
+model AuditEntry {
+  seq               Int      @id @default(autoincrement())
+  ts                DateTime @default(now())
+  actorId           String
+  actorName         String
+  role              String
+  action            String
+  competitionId     String?
+  candidateId       String?
+  caseId            String?
+  field             String?
+  oldValue          String?
+  newValue          String?
+  reason            String?
+  approvedBy        String?
+  afterFinalization Boolean  @default(false)
+  prevHash          String
+  hash              String   @unique
+
+  @@index([competitionId])
+}
+
+model AccessLog {
+  id       String   @id @default(cuid())
+  ts       DateTime @default(now())
+  userId   String
+  role     Role
+  resource String
+  allowed  Boolean
+
+  @@index([userId, ts])
+}

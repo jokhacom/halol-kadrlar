@@ -1,0 +1,449 @@
+"use client";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { chainAudit, generateDemoData, type DemoDataset } from "./data";
+import { alertsFrom, analyzeCompetition, DEFAULT_RISK_CONFIG, type Alert, type RiskConfig, type RiskResult } from "./risk";
+import { can, type Permission } from "./rbac";
+import { criteriaWeightedScore } from "./scoring";
+import type {
+  AccessLog, AppealStatus, AuditEntry, COIDeclaration, Candidate, CaseStatus, Competition, InterviewCriterion,
+  InvestigationCase, Role, User, Weights,
+} from "./types";
+
+const KEY = "hk-state-v3";
+const STATIC_PREVIEW = process.env.NEXT_PUBLIC_STATIC_PREVIEW === "1";
+export const DEMO_PASSWORD = "Demo2026!";
+
+export interface Template { id: string; name: string; weights: Weights; interviewCriteria: InterviewCriterion[] }
+export interface RetentionPolicy { personalDataDays: number; auditYears: number; accessLogDays: number }
+
+interface PersistState {
+  data: DemoDataset;
+  riskConfig: RiskConfig;
+  accessLogs: AccessLog[];
+  sessionUserId: string | null;
+  templates: Template[];
+  retention: RetentionPolicy;
+  serverMode: boolean;
+}
+
+function initialState(): PersistState {
+  return {
+    data: generateDemoData(),
+    riskConfig: DEFAULT_RISK_CONFIG,
+    accessLogs: [],
+    sessionUserId: null,
+    templates: [
+      { id: "T1", name: "Standart davlat xizmati shabloni", weights: { test: 40, practical: 30, interview: 30 }, interviewCriteria: [{ name: "Kasbiy bilim", weight: 40 }, { name: "Vaziyatli masalani yechish", weight: 30 }, { name: "Muloqot va kasbiy etika", weight: 30 }] },
+      { id: "T2", name: "Rahbar lavozimlari shabloni", weights: { test: 30, practical: 30, interview: 40 }, interviewCriteria: [{ name: "Boshqaruv ko‘nikmalari", weight: 40 }, { name: "Strategik fikrlash", weight: 30 }, { name: "Kasbiy etika", weight: 30 }] },
+    ],
+    retention: { personalDataDays: 365, auditYears: 5, accessLogDays: 180 },
+    serverMode: false,
+  };
+}
+
+type RawAudit = Omit<AuditEntry, "id" | "seq" | "prevHash" | "hash">;
+export type ActionResult = { ok: true; message?: string } | { ok: false; error: string };
+
+interface StoreApi extends PersistState {
+  ready: boolean;
+  user: User | null;
+  role: Role | null;
+  results: Record<string, RiskResult>;
+  alerts: Alert[];
+  allows: (p: Permission) => boolean;
+  login: (username: string, password: string) => Promise<ActionResult>;
+  logout: () => void;
+  logAccess: (resource: string, allowed: boolean) => void;
+  audit: (e: Omit<RawAudit, "actorId" | "actorName" | "role" | "ts"> & Partial<RawAudit>) => void;
+  submitEvaluation: (args: { competitionId: string; candidateId: string; evaluatorId: string; criteriaScores: number[]; comment: string; reason?: string }) => ActionResult;
+  setScore: (args: { candidateId: string; field: "test" | "practical"; value: number; reason?: string }) => ActionResult;
+  declareCOI: (d: Omit<COIDeclaration, "id" | "declaredAt" | "source">) => ActionResult;
+  finalize: (competitionId: string) => ActionResult;
+  overrideRanking: (competitionId: string, candidateId: string, fromRank: number, toRank: number, reason: string) => ActionResult;
+  createCase: (alertKey: string, auditorName?: string) => ActionResult & { caseId?: string };
+  setCaseStatus: (caseId: string, status: CaseStatus, note?: string) => ActionResult;
+  addCaseNote: (caseId: string, text: string, kind?: "note" | "explanation_request" | "outcome") => ActionResult;
+  submitAppeal: (candidateId: string, text: string) => ActionResult;
+  updateAppeal: (candidateId: string, appealId: string, status: AppealStatus, response: string) => ActionResult;
+  updateRiskConfig: (cfg: RiskConfig) => ActionResult;
+  updateTemplate: (t: Template) => ActionResult;
+  updateCompetitionWeights: (competitionId: string, w: Weights, reason: string) => ActionResult;
+  setUserRole: (userId: string, role: Role) => ActionResult;
+  toggleUser: (userId: string) => ActionResult;
+  updateRetention: (r: RetentionPolicy) => ActionResult;
+  anonymizeExpired: () => ActionResult;
+  viewPersonalData: (candidateId: string) => void;
+  upsertCompetition: (c: Competition) => void;
+  upsertCandidates: (cands: Candidate[]) => void;
+  removeCandidate: (id: string) => void;
+  removeSimulation: (competitionId: string) => void;
+  replaceDeclarations: (competitionId: string, decls: COIDeclaration[]) => void;
+  reset: () => void;
+}
+
+const Ctx = createContext<StoreApi | null>(null);
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<PersistState>(() => initialState());
+  const [ready, setReady] = useState(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) setState({ ...initialState(), ...JSON.parse(raw) });
+    } catch {}
+    setReady(true);
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
+  }, [state, ready]);
+
+  const user = state.data.users.find((u) => u.id === state.sessionUserId && u.active) ?? null;
+  const role = user?.role ?? null;
+  const allows = useCallback((p: Permission) => can(role, p), [role]);
+
+  const mutate = useCallback((fn: (s: PersistState) => PersistState) => setState((s) => fn(s)), []);
+
+  const appendAudit = (s: PersistState, entries: RawAudit[]): PersistState => {
+    const last = s.data.audit[s.data.audit.length - 1];
+    const chained = chainAudit(entries, (last?.seq ?? 0) + 1, last?.hash ?? "GENESIS");
+    return { ...s, data: { ...s.data, audit: [...s.data.audit, ...chained] } };
+  };
+  const actor = () => {
+    const u = stateRef.current.data.users.find((x) => x.id === stateRef.current.sessionUserId);
+    return { actorId: u?.id ?? "anon", actorName: u?.fullName ?? "Mehmon", role: (u?.role ?? "system") as Role | "system" };
+  };
+  const now = () => new Date().toISOString();
+  const deny = (msg = "Ushbu amal uchun ruxsat yo‘q.") => ({ ok: false as const, error: msg });
+
+  const audit: StoreApi["audit"] = useCallback((e) => {
+    const a = actor();
+    mutate((s) => appendAudit(s, [{ ...a, ts: now(), ...e } as RawAudit]));
+  }, [mutate]);
+
+  const results = useMemo(() => {
+    const out: Record<string, RiskResult> = {};
+    const d = state.data;
+    for (const comp of d.competitions) {
+      out[comp.id] = analyzeCompetition(
+        { competition: comp, candidates: d.candidates.filter((c) => c.competitionId === comp.id), audit: d.audit, declarations: d.declarations, evaluators: d.evaluators },
+        state.riskConfig,
+      );
+    }
+    return out;
+  }, [state.data, state.riskConfig]);
+
+  const alerts = useMemo(() => {
+    const d = state.data;
+    return d.competitions.flatMap((comp) => {
+      const ts = d.audit.filter((a) => a.competitionId === comp.id).reduce((m, a) => (a.ts > m ? a.ts : m), comp.createdAt);
+      return alertsFrom(results[comp.id], ts);
+    }).sort((a, b) => b.score - a.score);
+  }, [results, state.data]);
+
+  const api: StoreApi = {
+    ...state,
+    ready,
+    user,
+    role,
+    results,
+    alerts,
+    allows,
+    async login(username, password) {
+      const u = stateRef.current.data.users.find((x) => x.username === username.trim().toLowerCase());
+      // Server mode: verify against the API (scrypt-hashed passwords, httpOnly session cookie)
+      let serverOk: boolean | null = null;
+      if (!STATIC_PREVIEW) try {
+        const res = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) });
+        if (res.status === 200) serverOk = true;
+        else if (res.status === 401 || res.status === 400 || res.status === 429) serverOk = false;
+      } catch { serverOk = null; }
+      const demoOk = !!u && u.active && password === DEMO_PASSWORD;
+      const ok = serverOk ?? demoOk;
+      if (!ok || !u) return { ok: false, error: "Login yoki parol noto‘g‘ri." };
+      mutate((s) => appendAudit({ ...s, sessionUserId: u.id, serverMode: serverOk === true }, [{ ts: now(), actorId: u.id, actorName: u.fullName, role: u.role, action: "LOGIN", newValue: serverOk ? "server" : "demo" }]));
+      return { ok: true };
+    },
+    logout() {
+      if (!STATIC_PREVIEW) fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+      mutate((s) => ({ ...s, sessionUserId: null }));
+    },
+    logAccess(resource, allowed) {
+      const u = stateRef.current.data.users.find((x) => x.id === stateRef.current.sessionUserId);
+      if (!u) return;
+      mutate((s) => ({ ...s, accessLogs: [{ id: `AL-${Date.now()}-${s.accessLogs.length}`, ts: now(), userId: u.id, role: u.role, resource, allowed }, ...s.accessLogs].slice(0, 500) }));
+    },
+    audit,
+    submitEvaluation({ competitionId, candidateId, evaluatorId, criteriaScores, comment, reason }) {
+      const s = stateRef.current;
+      const comp = s.data.competitions.find((c) => c.id === competitionId);
+      const cand = s.data.candidates.find((c) => c.id === candidateId);
+      if (!comp || !cand) return deny("Ma'lumot topilmadi.");
+      const isSim = !!comp.simulated;
+      if (!isSim) {
+        if (!can(role, "evaluate") || user?.evaluatorId !== evaluatorId || !comp.committee.includes(evaluatorId)) return deny("Siz ushbu tanlov komissiyasi a'zosi emassiz.");
+      }
+      if (criteriaScores.some((x) => !Number.isFinite(x) || x < 0 || x > 100)) return deny("Ballar 0–100 oralig‘ida bo‘lishi kerak.");
+      if (comment.length > 1000) return deny("Izoh 1000 belgidan oshmasligi kerak.");
+      const coi = s.data.declarations.find((d) => d.competitionId === competitionId && d.evaluatorId === evaluatorId && d.candidateId === candidateId && d.recused);
+      if (coi && !isSim) return deny("Siz ushbu nomzod bo‘yicha manfaatlar to‘qnashuvini e'lon qilib, baholashdan chetlashgansiz.");
+      const score = criteriaWeightedScore(criteriaScores, comp.interviewCriteria.map((c) => c.weight));
+      const existing = cand.interviews.find((i) => i.evaluatorId === evaluatorId);
+      if (existing && comp.finalized && !(reason && reason.trim().length >= 10)) return deny("Yakunlangan bahoni o‘zgartirish uchun kamida 10 belgidan iborat asos ko‘rsating. O‘zgarish audit jurnaliga yoziladi va xavf tahliliga tushadi.");
+      const ev = s.data.evaluators.find((e) => e.id === evaluatorId);
+      const field = `Suhbat (${ev?.fullName ?? evaluatorId})`;
+      const a = actor();
+      mutate((st) => {
+        const candidates = st.data.candidates.map((c) => c.id !== candidateId ? c : {
+          ...c,
+          interviews: existing
+            ? c.interviews.map((i) => (i.evaluatorId === evaluatorId ? { ...i, score, criteriaScores, comment, submittedAt: now() } : i))
+            : [...c.interviews, { evaluatorId, score, criteriaScores, comment, submittedAt: now() }],
+        });
+        const next = { ...st, data: { ...st.data, candidates } };
+        return appendAudit(next, [existing
+          ? { ...a, ...(isSim ? { actorId: evaluatorId, actorName: ev?.fullName ?? evaluatorId, role: "committee" as const } : {}), ts: now(), action: "SCORE_MODIFIED", competitionId, candidateId, field, oldValue: String(existing.score), newValue: String(score), reason: reason ?? "", afterFinalization: comp.finalized }
+          : { ...a, ...(isSim ? { actorId: evaluatorId, actorName: ev?.fullName ?? evaluatorId, role: "committee" as const } : {}), ts: now(), action: "EVALUATION_SUBMITTED", competitionId, candidateId, field, newValue: String(score) }]);
+      });
+      return { ok: true, message: existing ? "Baho o‘zgartirildi va audit jurnaliga yozildi." : "Baho saqlandi." };
+    },
+    setScore({ candidateId, field, value, reason }) {
+      const s = stateRef.current;
+      const cand = s.data.candidates.find((c) => c.id === candidateId);
+      const comp = s.data.competitions.find((c) => c.id === cand?.competitionId);
+      if (!cand || !comp) return deny("Ma'lumot topilmadi.");
+      if (!comp.simulated && !can(role, "settings:manage")) return deny();
+      if (!Number.isFinite(value) || value < 0 || value > 100) return deny("Ball 0–100 oralig‘ida bo‘lishi kerak.");
+      const old = cand[field];
+      if (old === value) return { ok: true };
+      if (comp.finalized && !(reason && reason.trim().length >= 10)) return deny("Yakunlangan natijani o‘zgartirish uchun asos ko‘rsating (kamida 10 belgi).");
+      const a = actor();
+      const label = field === "test" ? "Yozma test" : "Amaliy topshiriq";
+      mutate((st) => {
+        const next = { ...st, data: { ...st.data, candidates: st.data.candidates.map((c) => (c.id === candidateId ? { ...c, [field]: value } : c)) } };
+        return appendAudit(next, [old == null
+          ? { ...a, ts: now(), action: "EVALUATION_SUBMITTED", competitionId: comp.id, candidateId, field: label, newValue: String(value) }
+          : { ...a, ts: now(), action: "SCORE_MODIFIED", competitionId: comp.id, candidateId, field: label, oldValue: String(old), newValue: String(value), reason: reason ?? "", afterFinalization: comp.finalized }]);
+      });
+      return { ok: true };
+    },
+    declareCOI(d) {
+      const comp = stateRef.current.data.competitions.find((c) => c.id === d.competitionId);
+      if (!comp) return deny("Tanlov topilmadi.");
+      if (!comp.simulated && (!can(role, "coi:declare") || user?.evaluatorId !== d.evaluatorId)) return deny();
+      if (!d.relation.trim() || d.relation.length > 200) return deny("Munosabat turini kiriting (200 belgigacha).");
+      const decl: COIDeclaration = { ...d, id: `MT-${Date.now().toString(36).toUpperCase()}`, declaredAt: now(), source: "self" };
+      const a = actor();
+      mutate((st) => {
+        let candidates = st.data.candidates;
+        if (d.recused && d.candidateId) candidates = candidates.map((c) => (c.id === d.candidateId ? { ...c, interviews: c.interviews.filter((i) => i.evaluatorId !== d.evaluatorId) } : c));
+        const ev = st.data.evaluators.find((e) => e.id === d.evaluatorId);
+        const next = { ...st, data: { ...st.data, candidates, declarations: [...st.data.declarations, decl] } };
+        return appendAudit(next, [{ ...a, ...(comp.simulated ? { actorId: d.evaluatorId, actorName: ev?.fullName ?? "", role: "committee" as const } : {}), ts: now(), action: "COI_DECLARED", competitionId: d.competitionId, candidateId: d.candidateId, newValue: d.relation, reason: d.recused ? "Baholashdan chetlashdi" : "Chetlashmagan" }]);
+      });
+      return { ok: true, message: "Deklaratsiya qayd etildi." };
+    },
+    finalize(competitionId) {
+      const comp = stateRef.current.data.competitions.find((c) => c.id === competitionId);
+      if (!comp) return deny("Tanlov topilmadi.");
+      if (!comp.simulated && !(can(role, "evaluate") && comp.committee[0] === user?.evaluatorId)) return deny("Faqat komissiya raisi baholashni yakunlay oladi.");
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, competitions: st.data.competitions.map((c) => (c.id === competitionId ? { ...c, finalized: true, finalizedAt: now(), stage: "Yakunlangan" } : c)) } }, [{ ...a, ts: now(), action: "EVALUATIONS_FINALIZED", competitionId, newValue: "Yakunlandi" }]));
+      return { ok: true, message: "Baholash yakunlandi. Endi har qanday o‘zgarish asos bilan audit jurnaliga yoziladi." };
+    },
+    overrideRanking(competitionId, candidateId, fromRank, toRank, reason) {
+      const comp = stateRef.current.data.competitions.find((c) => c.id === competitionId);
+      if (!comp) return deny("Tanlov topilmadi.");
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, competitions: st.data.competitions.map((c) => (c.id === competitionId ? { ...c, overrides: [...c.overrides, { candidateId, fromRank, toRank, by: a.actorName, reason, ts: now() }] } : c)) } }, [{ ...a, ts: now(), action: "RANKING_OVERRIDE", competitionId, candidateId, field: "Reyting", oldValue: `${fromRank}-o‘rin`, newValue: `${toRank}-o‘rin`, reason }]));
+      return { ok: true };
+    },
+    createCase(alertKey, auditorName) {
+      if (!can(role, "cases:manage")) return deny();
+      const s = stateRef.current;
+      const existing = s.data.cases.find((c) => c.alertKey === alertKey);
+      if (existing) return { ok: true, caseId: existing.id };
+      const [competitionId, rule] = alertKey.split(":");
+      const id = `TK-2026-${String(s.data.cases.length + 1).padStart(3, "0")}`;
+      const a = actor();
+      const cs: InvestigationCase = { id, alertKey, competitionId, createdAt: now(), category: rule, assignedAuditor: auditorName ?? a.actorName, status: "Yangi", notes: [] };
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, cases: [...st.data.cases, cs] } }, [{ ...a, ts: now(), action: "CASE_CREATED", competitionId, caseId: id, newValue: "Yangi" }]));
+      return { ok: true, caseId: id };
+    },
+    setCaseStatus(caseId, status, note) {
+      if (!can(role, "cases:manage")) return deny("Holatni faqat auditor o‘zgartira oladi (vazifalar taqsimoti).");
+      const cs = stateRef.current.data.cases.find((c) => c.id === caseId);
+      if (!cs) return deny("Ish topilmadi.");
+      if ((status === "Yakunlandi" || status === "Xavf tasdiqlanmadi") && !(note && note.trim().length >= 15)) return deny("Yakuniy xulosa uchun kamida 15 belgidan iborat asos yozing.");
+      const a = actor();
+      mutate((st) => appendAudit({
+        ...st,
+        data: {
+          ...st.data,
+          cases: st.data.cases.map((c) => c.id !== caseId ? c : {
+            ...c,
+            status,
+            outcome: status === "Yakunlandi" || status === "Xavf tasdiqlanmadi" ? note : c.outcome,
+            notes: [...c.notes, { id: `N-${Date.now()}`, ts: now(), author: a.actorName, text: `Holat: ${c.status} → ${status}${note ? `. ${note}` : ""}`, kind: "status" as const }],
+          }),
+        },
+      }, [{ ...a, ts: now(), action: "CASE_STATUS_CHANGED", competitionId: cs.competitionId, caseId, oldValue: cs.status, newValue: status, reason: note }]));
+      return { ok: true };
+    },
+    addCaseNote(caseId, text, kind = "note") {
+      if (!can(role, "cases:manage")) return deny();
+      const cs = stateRef.current.data.cases.find((c) => c.id === caseId);
+      if (!cs) return deny("Ish topilmadi.");
+      const clean = text.trim();
+      if (clean.length < 3 || clean.length > 2000) return deny("Izoh 3–2000 belgi bo‘lishi kerak.");
+      const a = actor();
+      mutate((st) => appendAudit({
+        ...st,
+        data: { ...st.data, cases: st.data.cases.map((c) => c.id !== caseId ? c : { ...c, status: kind === "explanation_request" ? "Izoh so‘ralgan" : c.status, notes: [...c.notes, { id: `N-${Date.now()}`, ts: now(), author: a.actorName, text: clean, kind }] }) },
+      }, [{ ...a, ts: now(), action: kind === "explanation_request" ? "EXPLANATION_REQUESTED" : "CASE_NOTE_ADDED", competitionId: cs.competitionId, caseId, newValue: clean.slice(0, 120) }]));
+      return { ok: true };
+    },
+    submitAppeal(candidateId, text) {
+      if (!can(role, "appeal:submit") || user?.candidateId !== candidateId) return deny();
+      const clean = text.trim();
+      if (clean.length < 20 || clean.length > 2000) return deny("Apellyatsiya matni 20–2000 belgi bo‘lishi kerak.");
+      const cand = stateRef.current.data.candidates.find((c) => c.id === candidateId)!;
+      const id = `AP-${String(Date.now()).slice(-5)}`;
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, candidates: st.data.candidates.map((c) => (c.id === candidateId ? { ...c, appeals: [...c.appeals, { id, submittedAt: now(), text: clean, status: "Yuborildi" }] } : c)) } }, [{ ...a, ts: now(), action: "APPEAL_SUBMITTED", competitionId: cand.competitionId, candidateId, newValue: id }]));
+      return { ok: true, message: "Apellyatsiya yuborildi." };
+    },
+    updateAppeal(candidateId, appealId, status, response) {
+      if (!can(role, "appeal:review")) return deny();
+      const cand = stateRef.current.data.candidates.find((c) => c.id === candidateId);
+      if (!cand) return deny("Nomzod topilmadi.");
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, candidates: st.data.candidates.map((c) => (c.id === candidateId ? { ...c, appeals: c.appeals.map((ap) => (ap.id === appealId ? { ...ap, status, response } : ap)) } : c)) } }, [{ ...a, ts: now(), action: "APPEAL_UPDATED", competitionId: cand.competitionId, candidateId, field: appealId, newValue: status, reason: response }]));
+      return { ok: true };
+    },
+    updateRiskConfig(cfg) {
+      if (!can(role, "risk:configure")) return deny("Qoidalarni faqat administrator sozlay oladi.");
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, riskConfig: cfg }, [{ ...a, ts: now(), action: "RULES_UPDATED", field: "Xavf qoidalari", oldValue: JSON.stringify(st.riskConfig).slice(0, 120), newValue: JSON.stringify(cfg).slice(0, 120) }]));
+      return { ok: true, message: "Qoidalar yangilandi va audit jurnaliga yozildi." };
+    },
+    updateTemplate(t) {
+      if (!can(role, "settings:manage")) return deny();
+      const total = t.weights.test + t.weights.practical + t.weights.interview;
+      if (total !== 100) return deny("Vaznlar yig‘indisi 100% bo‘lishi kerak.");
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, templates: st.templates.map((x) => (x.id === t.id ? t : x)) }, [{ ...a, ts: now(), action: "TEMPLATE_UPDATED", field: t.name, newValue: `Test ${t.weights.test}% / Amaliy ${t.weights.practical}% / Suhbat ${t.weights.interview}%` }]));
+      return { ok: true, message: "Shablon saqlandi. U faqat yangi tanlovlarga qo‘llanadi." };
+    },
+    updateCompetitionWeights(competitionId, w, reason) {
+      const comp = stateRef.current.data.competitions.find((c) => c.id === competitionId);
+      if (!comp) return deny("Tanlov topilmadi.");
+      if (!comp.simulated && !can(role, "settings:manage")) return deny();
+      if (w.test + w.practical + w.interview !== 100) return deny("Vaznlar yig‘indisi 100% bo‘lishi kerak.");
+      const started = new Date(comp.applicationsOpenedAt) <= new Date();
+      if (started && !(reason && reason.trim().length >= 10)) return deny("Arizalar qabuli boshlangan. Mezonni o‘zgartirish uchun asos kiriting — o‘zgarish xavf tahliliga tushadi.");
+      const a = actor();
+      const fmt = (x: Weights) => `Test ${x.test}% / Amaliy ${x.practical}% / Suhbat ${x.interview}%`;
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, competitions: st.data.competitions.map((c) => (c.id === competitionId ? { ...c, weights: w } : c)) } }, [{ ...a, ts: now(), action: started ? "CRITERIA_MODIFIED" : "CRITERIA_CONFIGURED", competitionId, field: "Vaznlar", oldValue: fmt(comp.weights), newValue: fmt(w), reason }]));
+      return { ok: true };
+    },
+    setUserRole(userId, newRole) {
+      if (!can(role, "settings:manage")) return deny();
+      if (userId === user?.id) return deny("O‘z rolingizni o‘zgartira olmaysiz.");
+      const u = stateRef.current.data.users.find((x) => x.id === userId)!;
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, users: st.data.users.map((x) => (x.id === userId ? { ...x, role: newRole } : x)) } }, [{ ...a, ts: now(), action: "ROLE_CHANGED", field: u.fullName, oldValue: u.role, newValue: newRole }]));
+      return { ok: true };
+    },
+    toggleUser(userId) {
+      if (!can(role, "settings:manage")) return deny();
+      if (userId === user?.id) return deny("O‘z hisobingizni bloklay olmaysiz.");
+      const u = stateRef.current.data.users.find((x) => x.id === userId)!;
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, users: st.data.users.map((x) => (x.id === userId ? { ...x, active: !x.active } : x)) } }, [{ ...a, ts: now(), action: "ROLE_CHANGED", field: u.fullName, oldValue: u.active ? "faol" : "bloklangan", newValue: u.active ? "bloklangan" : "faol" }]));
+      return { ok: true };
+    },
+    updateRetention(r) {
+      if (!can(role, "settings:manage")) return deny();
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, retention: r }, [{ ...a, ts: now(), action: "TEMPLATE_UPDATED", field: "Saqlash muddatlari", newValue: `Shaxsiy: ${r.personalDataDays} kun; audit: ${r.auditYears} yil; kirish jurnali: ${r.accessLogDays} kun` }]));
+      return { ok: true };
+    },
+    anonymizeExpired() {
+      if (!can(role, "settings:manage")) return deny();
+      const s = stateRef.current;
+      const limit = Date.now() - s.retention.personalDataDays * 86400000;
+      const expiredComps = new Set(s.data.competitions.filter((c) => c.finalized && c.finalizedAt && new Date(c.finalizedAt).getTime() < limit).map((c) => c.id));
+      const openCaseComps = new Set(s.data.cases.filter((c) => c.status !== "Yakunlandi" && c.status !== "Xavf tasdiqlanmadi").map((c) => c.competitionId));
+      const targets = s.data.candidates.filter((c) => expiredComps.has(c.competitionId) && !openCaseComps.has(c.competitionId) && !c.anonymized && !c.appeals.some((a) => a.status === "Yuborildi" || a.status === "Ko‘rib chiqilmoqda"));
+      const a = actor();
+      const accessCut = Date.now() - s.retention.accessLogDays * 86400000;
+      mutate((st) => appendAudit({
+        ...st,
+        accessLogs: st.accessLogs.filter((l) => new Date(l.ts).getTime() >= accessCut),
+        data: { ...st.data, candidates: st.data.candidates.map((c) => (targets.some((t) => t.id === c.id) ? { ...c, fullName: "Anonimlashtirilgan", phone: "—", birthYear: 0, anonymized: true } : c)) },
+      }, [{ ...a, ts: now(), action: "DATA_ANONYMIZED", newValue: `${targets.length} nomzod`, reason: `Saqlash muddati (${s.retention.personalDataDays} kun) o‘tgan, ochiq tekshiruv va apellyatsiyalar yo‘q` }]));
+      return { ok: true, message: `${targets.length} nafar nomzodning shaxsiy ma'lumotlari anonimlashtirildi. Baholar va audit tarixi saqlanib qoldi.` };
+    },
+    viewPersonalData(candidateId) {
+      const a = actor();
+      const cand = stateRef.current.data.candidates.find((c) => c.id === candidateId);
+      mutate((st) => appendAudit(st, [{ ...a, ts: now(), action: "PERSONAL_DATA_VIEWED", competitionId: cand?.competitionId, candidateId, reason: "Xizmat zaruriyati" }]));
+    },
+    upsertCompetition(c) {
+      mutate((st) => {
+        const exists = st.data.competitions.some((x) => x.id === c.id);
+        const next = { ...st, data: { ...st.data, competitions: exists ? st.data.competitions.map((x) => (x.id === c.id ? c : x)) : [...st.data.competitions, c] } };
+        if (exists) return next;
+        const a = actor();
+        return appendAudit(next, [
+          { ...a, ts: now(), action: "COMPETITION_CREATED", competitionId: c.id, newValue: `${c.title} (simulyatsiya)` },
+          { ...a, ts: now(), action: "CRITERIA_CONFIGURED", competitionId: c.id, field: "Vaznlar", newValue: `Test ${c.weights.test}% / Amaliy ${c.weights.practical}% / Suhbat ${c.weights.interview}%` },
+        ]);
+      });
+    },
+    upsertCandidates(cands) {
+      mutate((st) => {
+        const ids = new Set(cands.map((c) => c.id));
+        const added = cands.filter((c) => !st.data.candidates.some((x) => x.id === c.id));
+        const next = { ...st, data: { ...st.data, candidates: [...st.data.candidates.filter((c) => !ids.has(c.id)), ...cands] } };
+        if (!added.length) return next;
+        const a = actor();
+        return appendAudit(next, added.map((c) => ({ ...a, ts: now(), action: "CANDIDATE_ADDED" as const, competitionId: c.competitionId, candidateId: c.id })));
+      });
+    },
+    removeCandidate(id) {
+      mutate((st) => ({ ...st, data: { ...st.data, candidates: st.data.candidates.filter((c) => c.id !== id) } }));
+    },
+    removeSimulation(competitionId) {
+      mutate((st) => ({
+        ...st,
+        data: {
+          ...st.data,
+          competitions: st.data.competitions.filter((c) => c.id !== competitionId),
+          candidates: st.data.candidates.filter((c) => c.competitionId !== competitionId),
+          declarations: st.data.declarations.filter((d) => d.competitionId !== competitionId),
+          cases: st.data.cases.filter((c) => c.competitionId !== competitionId),
+        },
+      }));
+    },
+    replaceDeclarations(competitionId, decls) {
+      mutate((st) => ({ ...st, data: { ...st.data, declarations: [...st.data.declarations.filter((d) => d.competitionId !== competitionId), ...decls] } }));
+    },
+    reset() {
+      const keep = stateRef.current.sessionUserId;
+      setState({ ...initialState(), sessionUserId: keep });
+    },
+  };
+
+  return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
+}
+
+export function useStore() {
+  const s = useContext(Ctx);
+  if (!s) throw new Error("StoreProvider missing");
+  return s;
+}

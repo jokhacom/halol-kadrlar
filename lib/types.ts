@@ -1,0 +1,201 @@
+export type Role = "candidate" | "committee" | "auditor" | "admin";
+
+export type Stage = "Ariza qabul qilish" | "Test" | "Amaliy topshiriq" | "Suhbat" | "Yakunlangan";
+
+export interface Organization {
+  id: string;
+  name: string;
+  type: string;
+  region: string;
+}
+
+export interface Evaluator {
+  id: string;
+  fullName: string;
+  orgId: string;
+  position: string;
+}
+
+export interface InterviewCriterion {
+  name: string;
+  weight: number;
+}
+
+export interface Weights {
+  test: number;
+  practical: number;
+  interview: number;
+}
+
+export interface RankingOverride {
+  candidateId: string;
+  fromRank: number;
+  toRank: number;
+  by: string;
+  reason?: string;
+  ts: string;
+}
+
+export interface Competition {
+  id: string;
+  code: string;
+  title: string;
+  orgId: string;
+  position: string;
+  vacancies: number;
+  stage: Stage;
+  createdAt: string;
+  createdBy: string;
+  applicationsOpenedAt: string;
+  weights: Weights;
+  interviewCriteria: InterviewCriterion[];
+  committee: string[];
+  finalized: boolean;
+  finalizedAt?: string;
+  overrides: RankingOverride[];
+  simulated?: boolean;
+}
+
+export interface Interview {
+  evaluatorId: string;
+  score: number;
+  criteriaScores?: number[];
+  comment: string;
+  submittedAt: string;
+}
+
+export type AppealStatus = "Yuborildi" | "Ko‘rib chiqilmoqda" | "Qanoatlantirildi" | "Rad etildi";
+
+export interface Appeal {
+  id: string;
+  submittedAt: string;
+  text: string;
+  status: AppealStatus;
+  response?: string;
+}
+
+export interface Candidate {
+  id: string;
+  competitionId: string;
+  fullName: string;
+  birthYear: number;
+  phone: string;
+  test: number | null;
+  practical: number | null;
+  interviews: Interview[];
+  appeals: Appeal[];
+  anonymized?: boolean;
+}
+
+export interface COIDeclaration {
+  id: string;
+  evaluatorId: string;
+  competitionId: string;
+  candidateId?: string;
+  relation: string;
+  description: string;
+  declaredAt: string;
+  recused: boolean;
+  source: "self" | "registry";
+}
+
+export type AuditAction =
+  | "COMPETITION_CREATED"
+  | "CRITERIA_CONFIGURED"
+  | "CRITERIA_MODIFIED"
+  | "CANDIDATE_ADDED"
+  | "EVALUATION_SUBMITTED"
+  | "SCORE_MODIFIED"
+  | "EVALUATIONS_FINALIZED"
+  | "RANKING_OVERRIDE"
+  | "COI_DECLARED"
+  | "CASE_CREATED"
+  | "CASE_STATUS_CHANGED"
+  | "CASE_NOTE_ADDED"
+  | "EXPLANATION_REQUESTED"
+  | "APPEAL_SUBMITTED"
+  | "APPEAL_UPDATED"
+  | "ROLE_CHANGED"
+  | "TEMPLATE_UPDATED"
+  | "RULES_UPDATED"
+  | "DATA_ANONYMIZED"
+  | "PERSONAL_DATA_VIEWED"
+  | "LOGIN";
+
+export interface AuditEntry {
+  id: string;
+  seq: number;
+  ts: string;
+  actorId: string;
+  actorName: string;
+  role: Role | "system";
+  action: AuditAction;
+  competitionId?: string;
+  candidateId?: string;
+  caseId?: string;
+  field?: string;
+  oldValue?: string;
+  newValue?: string;
+  reason?: string;
+  approvedBy?: string;
+  afterFinalization?: boolean;
+  prevHash: string;
+  hash: string;
+}
+
+export interface AccessLog {
+  id: string;
+  ts: string;
+  userId: string;
+  role: Role;
+  resource: string;
+  allowed: boolean;
+}
+
+export type CaseStatus =
+  | "Yangi"
+  | "Tekshirilmoqda"
+  | "Izoh so‘ralgan"
+  | "Xavf tasdiqlanmadi"
+  | "Qo‘shimcha tekshiruvga yuborildi"
+  | "Yakunlandi";
+
+export const CASE_STATUSES: CaseStatus[] = [
+  "Yangi",
+  "Tekshirilmoqda",
+  "Izoh so‘ralgan",
+  "Xavf tasdiqlanmadi",
+  "Qo‘shimcha tekshiruvga yuborildi",
+  "Yakunlandi",
+];
+
+export interface CaseNote {
+  id: string;
+  ts: string;
+  author: string;
+  text: string;
+  kind: "note" | "explanation_request" | "status" | "outcome";
+}
+
+export interface InvestigationCase {
+  id: string;
+  alertKey: string;
+  competitionId: string;
+  createdAt: string;
+  category: string;
+  assignedAuditor: string;
+  status: CaseStatus;
+  notes: CaseNote[];
+  outcome?: string;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  fullName: string;
+  role: Role;
+  orgId?: string;
+  candidateId?: string;
+  evaluatorId?: string;
+  active: boolean;
+}
