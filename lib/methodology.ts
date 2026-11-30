@@ -475,7 +475,7 @@ export function analyzeMethod(m: Methodology, resp: MethodResponses): MethodResu
   const carelessIndex = clamp(signals.filter((s) => s.kind === "careless").reduce((a, s) => a + s.points, 0));
   const validity = clamp(100 - fakeIndex - carelessIndex);
   const validityLevel = validity >= 70 ? "ok" : validity >= 45 ? "doubt" : "invalid";
-  const fakePenalty = m.settings.fakePenalty && fakeIndex >= 25 ? Math.round(fakeIndex * 0.5) : 0;
+  const fakePenalty = m.settings.fakePenalty && fakeIndex >= 25 ? Math.round(fakeIndex * 0.4) : 0;
   contributions.sort((a, b) => b.points / b.max - a.points / a.max || b.points - a.points);
   return { traits, rawRisk, fakeIndex, carelessIndex, validity, validityLevel, fakePenalty, risk: clamp(rawRisk + fakePenalty), signals: signals.sort((a, b) => b.points - a.points), contributions, answered, shown: shownItems.length };
 }

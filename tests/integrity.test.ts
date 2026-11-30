@@ -37,3 +37,10 @@ test("a described refusal is not counted as risk", () => {
   assert.ok(!f.some((x) => x.points > 0));
   assert.ok(f.some((x) => x.points < 0));
 });
+
+test("candidate who picks only 'white' answers is not scored as clean", () => {
+  const fake = analyzeAssessment(DEMO_ASSESSMENTS[2].input);
+  assert.equal(fake.method?.validityLevel, "invalid");
+  assert.ok(fake.score >= 60, `fake ${fake.score}`);
+  assert.ok((fake.cross?.length ?? 0) >= 1, "say-do contradictions found");
+});

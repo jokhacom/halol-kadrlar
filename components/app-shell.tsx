@@ -2,6 +2,7 @@
 import {
   Activity, BarChart3, ClipboardCheck, FileSearch, FileText, Gauge, History, Languages, LogOut, Menu, Moon,
   Settings, ShieldAlert, Sun, UserRound, Users, Wand2, X, Briefcase, Lock, Server, FlaskConical,
+  BellRing, Wrench,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DEMO_NOTICE } from "@/lib/data";
@@ -15,6 +16,8 @@ import { Button, Card } from "./ui/primitives";
 
 export const NAV: { href: string; label: string; icon: typeof Gauge; perm: Permission; group: string }[] = [
   { href: "/baholar", label: "Nomzodlar bahosi", icon: ClipboardCheck, perm: "assessments:view", group: "Asosiy" },
+  { href: "/konstruktor", label: "Metodikalar konstruktori", icon: Wrench, perm: "methods:manage", group: "Asosiy" },
+  { href: "/kuzatuv", label: "Mustaqil kuzatuvchi", icon: BellRing, perm: "observer:view", group: "Asosiy" },
   { href: "/mening-arizalarim", label: "Mening arizalarim", icon: UserRound, perm: "own_application:view", group: "Tanlovlar" },
   { href: "/baholash", label: "Baholash", icon: ClipboardCheck, perm: "evaluate", group: "Tanlovlar" },
   { href: "/dashboard", label: "Dashboard", icon: Gauge, perm: "dashboard:view", group: "Tanlovlar" },

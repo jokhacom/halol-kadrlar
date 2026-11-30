@@ -20,8 +20,10 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   DATA_ANONYMIZED: "Ma'lumotlar anonimlashtirildi", PERSONAL_DATA_VIEWED: "Shaxsiy ma'lumot ko‘rildi", LOGIN: "Tizimga kirish",
   USER_REGISTERED: "Ro‘yxatdan o‘tdi", APPLICATION_SUBMITTED: "Ariza topshirildi", TEST_STARTED: "Test boshlandi",
   TEST_SUBMITTED: "Test topshirildi", STAGE_CHANGED: "Tanlov bosqichi o‘zgardi", DATA_IMPORTED: "Ma'lumot import qilindi", ASSESSMENT_SUBMITTED: "Halollik bahosi topshirildi",
+  METHOD_SAVED: "Metodika o‘zgartirildi", METHOD_ACTIVATED: "Faol metodika almashtirildi", METHOD_DELETED: "Metodika o‘chirildi",
+  MANUAL_EDIT_BLOCKED: "Qo‘lda o‘zgartirish bloklandi", ALERT_ACKNOWLEDGED: "Kuzatuvchi signalni ko‘rdi",
 };
-const SENSITIVE: AuditAction[] = ["SCORE_MODIFIED", "CRITERIA_MODIFIED", "RANKING_OVERRIDE"];
+const SENSITIVE: AuditAction[] = ["SCORE_MODIFIED", "CRITERIA_MODIFIED", "RANKING_OVERRIDE", "METHOD_SAVED", "METHOD_ACTIVATED", "METHOD_DELETED", "MANUAL_EDIT_BLOCKED"];
 
 export default function AuditPage() {
   const s = useStore();

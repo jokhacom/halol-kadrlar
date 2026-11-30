@@ -7,18 +7,24 @@ import { criteriaWeightedScore } from "./scoring";
 import { fnvHash } from "./rng";
 import { DEFAULT_TEST_TIME_LIMIT_SEC, scoreTest, TEST_QUESTIONS } from "./test-bank";
 import { DEMO_ASSESSMENTS, type AssessmentInput } from "./integrity";
+import { DEFAULT_METHODOLOGY, type Methodology } from "./methodology";
 import type {
   AccessLog, AppealStatus, AuditEntry, COIDeclaration, Candidate, CaseStatus, Competition, InterviewCriterion,
   InvestigationCase, Role, Stage, User, Weights,
 } from "./types";
 
-const KEY = "hk-state-v4";
+const KEY = "hk-state-v5";
 const STATIC_PREVIEW = process.env.NEXT_PUBLIC_STATIC_PREVIEW === "1";
 export const DEMO_PASSWORD = "Demo2026!";
 
 export interface Template { id: string; name: string; weights: Weights; interviewCriteria: InterviewCriterion[] }
 export interface RetentionPolicy { personalDataDays: number; auditYears: number; accessLogDays: number }
 export interface Assessment { id: string; name: string; createdAt: string; input: AssessmentInput; demo?: boolean }
+/** Automatic notice to the independent observer (compliance / anti-corruption unit) about any human intervention. */
+export interface ObserverAlert { id: string; ts: string; auditSeq: number; action: AuditEntry["action"]; actorName: string; role: string; summary: string; reason?: string; blocked?: boolean; ackBy?: string; ackAt?: string }
+
+/** Audit actions that count as a human intervention in an automatic process: each one alerts the observer. */
+export const INTERVENTIONS: AuditEntry["action"][] = ["SCORE_MODIFIED", "RANKING_OVERRIDE", "CRITERIA_MODIFIED", "RULES_UPDATED", "TEMPLATE_UPDATED", "ROLE_CHANGED", "METHOD_SAVED", "METHOD_ACTIVATED", "METHOD_DELETED", "MANUAL_EDIT_BLOCKED", "DATA_ANONYMIZED"];
 
 interface PersistState {
   data: DemoDataset;
@@ -29,6 +35,10 @@ interface PersistState {
   retention: RetentionPolicy;
   serverMode: boolean;
   assessments: Assessment[];
+  /** admin-built methodologies (the built-in one is always available) */
+  methodologies: Methodology[];
+  activeMethodologyId: string;
+  observerAlerts: ObserverAlert[];
 }
 
 function initialState(): PersistState {
@@ -44,6 +54,9 @@ function initialState(): PersistState {
     retention: { personalDataDays: 365, auditYears: 5, accessLogDays: 180 },
     serverMode: false,
     assessments: DEMO_ASSESSMENTS.map((d) => ({ id: d.id, name: d.name, createdAt: "2026-11-28T09:00:00.000Z", input: d.input, demo: true })),
+    methodologies: [],
+    activeMethodologyId: DEFAULT_METHODOLOGY.id,
+    observerAlerts: [],
   };
 }
 
@@ -95,6 +108,13 @@ interface StoreApi extends PersistState {
   submitTest: (candidateId: string, answers: (number | null)[], tabSwitches: number, timedOut: boolean) => ActionResult & { score?: number };
   importCompetition: (draft: ImportDraft) => ActionResult & { id?: string };
   saveAssessment: (name: string, input: AssessmentInput) => ActionResult & { id?: string };
+  // Methodology constructor
+  allMethodologies: Methodology[];
+  activeMethodology: Methodology;
+  saveMethodology: (m: Methodology, reason: string) => ActionResult & { id?: string };
+  deleteMethodology: (id: string, reason: string) => ActionResult;
+  setActiveMethodology: (id: string, reason: string) => ActionResult;
+  ackAlert: (id: string) => ActionResult;
 }
 
 /** A competition with results as exported from an external recruitment system (demo ARGOS format). */
@@ -174,7 +194,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const appendAudit = (s: PersistState, entries: RawAudit[]): PersistState => {
     const last = s.data.audit[s.data.audit.length - 1];
     const chained = chainAudit(entries, (last?.seq ?? 0) + 1, last?.hash ?? "GENESIS");
-    return { ...s, data: { ...s.data, audit: [...s.data.audit, ...chained] } };
+    // Every human intervention automatically notifies the independent observer. This cannot be switched off from the UI.
+    const alerts: ObserverAlert[] = chained
+      .filter((e) => INTERVENTIONS.includes(e.action) && !s.data.competitions.find((c) => c.id === e.competitionId)?.simulated)
+      .map((e) => ({ id: `AL-${e.seq}`, ts: e.ts, auditSeq: e.seq, action: e.action, actorName: e.actorName, role: e.role, summary: [e.field, e.oldValue && `${e.oldValue} → ${e.newValue}`, !e.oldValue && e.newValue].filter(Boolean).join(": "), reason: e.reason, blocked: e.action === "MANUAL_EDIT_BLOCKED" }));
+    return { ...s, observerAlerts: alerts.length ? [...alerts.reverse(), ...(s.observerAlerts ?? [])] : s.observerAlerts, data: { ...s.data, audit: [...s.data.audit, ...chained] } };
   };
   const actor = () => {
     const u = stateRef.current.data.users.find((x) => x.id === stateRef.current.sessionUserId);
@@ -294,6 +318,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!cand || !comp) return deny("Ma'lumot topilmadi.");
       if (!comp.simulated && !can(role, "settings:manage")) return deny();
       if (!Number.isFinite(value) || value < 0 || value > 100) return deny("Ball 0–100 oralig‘ida bo‘lishi kerak.");
+      if (!comp.simulated && field === "test" && cand.testMeta?.finishedAt) {
+        // Automatically scored test: nobody can change it by hand. The attempt itself is logged and sent to the observer.
+        const a = actor();
+        mutate((st) => appendAudit(st, [{ ...a, ts: now(), action: "MANUAL_EDIT_BLOCKED", competitionId: comp.id, candidateId, field: "Yozma test (avtomatik)", oldValue: String(cand.test), newValue: String(value), reason: reason ?? "" }]));
+        return deny("Test natijasi avtomatik hisoblangan va qo‘lda o‘zgartirilmaydi. Urinish jurnalga yozildi va mustaqil kuzatuvchiga yuborildi.");
+      }
       const old = cand[field];
       if (old === value) return { ok: true };
       if (comp.finalized && !(reason && reason.trim().length >= 10)) return deny("Yakunlangan natijani o‘zgartirish uchun asos ko‘rsating (kamida 10 belgi).");
@@ -622,6 +652,58 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         { ...a, ...(a.actorId === "anon" ? { actorName: clean, role: "candidate" as const } : {}), ts, action: "ASSESSMENT_SUBMITTED", field: id, newValue: clean },
       ]));
       return { ok: true, id };
+    },
+
+    allMethodologies: [DEFAULT_METHODOLOGY, ...state.methodologies],
+    activeMethodology: [DEFAULT_METHODOLOGY, ...state.methodologies].find((m) => m.id === state.activeMethodologyId) ?? DEFAULT_METHODOLOGY,
+
+    saveMethodology(m, reason) {
+      if (!can(role, "methods:manage")) return deny("Metodikani faqat administrator o‘zgartira oladi.");
+      if (m.builtIn) return deny("O‘rnatilgan metodikani o‘zgartirib bo‘lmaydi — nusxa oling.");
+      if (!m.title.ru.trim() && !m.title.uz.trim()) return deny("Nomini kiriting.");
+      if (m.items.length < 3) return deny("Kamida 3 ta savol kerak.");
+      if (reason.trim().length < 5) return deny("O‘zgartirish sababini yozing (kamida 5 belgi).");
+      const ids = new Set<string>();
+      for (const it of m.items) { if (ids.has(it.id)) return deny(`Takroriy savol ID: ${it.id}`); ids.add(it.id); }
+      const ts = now();
+      const exists = stateRef.current.methodologies.some((x) => x.id === m.id);
+      const id = exists ? m.id : `M-${Date.now().toString(36).toUpperCase()}`;
+      const saved = { ...m, id, builtIn: false, updatedAt: ts };
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, methodologies: exists ? st.methodologies.map((x) => (x.id === id ? saved : x)) : [...st.methodologies, saved] }, [
+        { ...a, ts, action: "METHOD_SAVED", field: m.title.ru || m.title.uz, newValue: `${m.items.length} savol, ${m.traits.length} shkala${st.activeMethodologyId === id ? " (FAOL)" : ""}`, reason },
+      ]));
+      return { ok: true, id };
+    },
+    deleteMethodology(id, reason) {
+      if (!can(role, "methods:manage")) return deny();
+      const m = stateRef.current.methodologies.find((x) => x.id === id);
+      if (!m) return deny("Metodika topilmadi.");
+      if (stateRef.current.activeMethodologyId === id) return deny("Faol metodikani o‘chirib bo‘lmaydi.");
+      if (reason.trim().length < 5) return deny("Sababini yozing.");
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, methodologies: st.methodologies.filter((x) => x.id !== id) }, [{ ...a, ts: now(), action: "METHOD_DELETED", field: m.title.ru, reason }]));
+      return { ok: true };
+    },
+    setActiveMethodology(id, reason) {
+      if (!can(role, "methods:manage")) return deny();
+      const all = [DEFAULT_METHODOLOGY, ...stateRef.current.methodologies];
+      const m = all.find((x) => x.id === id);
+      if (!m) return deny("Metodika topilmadi.");
+      if (reason.trim().length < 5) return deny("Sababini yozing.");
+      const old = all.find((x) => x.id === stateRef.current.activeMethodologyId);
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, activeMethodologyId: id }, [{ ...a, ts: now(), action: "METHOD_ACTIVATED", field: "Faol metodika", oldValue: old?.title.ru, newValue: m.title.ru, reason }]));
+      return { ok: true };
+    },
+    ackAlert(id) {
+      if (!can(role, "observer:ack")) return deny("Signalni faqat mustaqil kuzatuvchi (auditor) tasdiqlay oladi.");
+      const al = stateRef.current.observerAlerts.find((x) => x.id === id);
+      if (!al || al.ackAt) return { ok: true };
+      const a = actor();
+      const ts = now();
+      mutate((st) => appendAudit({ ...st, observerAlerts: st.observerAlerts.map((x) => (x.id === id ? { ...x, ackBy: a.actorName, ackAt: ts } : x)) }, [{ ...a, ts, action: "ALERT_ACKNOWLEDGED", field: id, newValue: al.action }]));
+      return { ok: true };
     },
 
     importCompetition(draft) {
