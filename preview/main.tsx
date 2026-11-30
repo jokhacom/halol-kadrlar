@@ -21,10 +21,11 @@ import Assessment from "@/components/pages/assessment";
 import AssessmentsList from "@/components/pages/assessments-list";
 import Constructor from "@/components/pages/constructor";
 import Observer from "@/components/pages/observer";
+import Sealed from "@/components/pages/sealed";
 
 const ROUTES: Record<string, ComponentType> = {
   "/dashboard": Dashboard, "/tanlovlar": Competitions, "/nomzodlar": Candidates, "/xavf-tahlili": Risk, "/tekshiruv": Cases,
-  "/simulyator": Simulator, "/shaffoflik": Audit, "/hisobotlar": Reports, "/sozlamalar": Settings, "/baholash": Evaluate, "/mening-arizalarim": Mine, "/test": TakeTest, "/baholar": AssessmentsList, "/konstruktor": Constructor, "/kuzatuv": Observer,
+  "/simulyator": Simulator, "/shaffoflik": Audit, "/hisobotlar": Reports, "/sozlamalar": Settings, "/baholash": Evaluate, "/mening-arizalarim": Mine, "/test": TakeTest, "/baholar": AssessmentsList, "/konstruktor": Constructor, "/kuzatuv": Observer, "/tanlov": Sealed,
 };
 
 function Router() {

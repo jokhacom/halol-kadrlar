@@ -2,6 +2,7 @@
 import { BellRing, CheckCircle2, Eye, Lock, ShieldBan } from "lucide-react";
 import { PageHeader } from "@/components/app-shell";
 import { useL } from "@/components/method-test";
+import { ObserverPanel } from "@/components/pages/sealed";
 import { Badge, Button, Card, EmptyState, Table, Td, Th, useToast } from "@/components/ui/primitives";
 import { useStore } from "@/lib/store";
 import { fmtDateTime } from "@/lib/utils";
@@ -18,6 +19,7 @@ const ACTION: Record<string, [string, string]> = {
   METHOD_DELETED: ["Metodika o‘chirildi", "Удалена методика"],
   MANUAL_EDIT_BLOCKED: ["Avtomatik natijani o‘zgartirishga urinish (bloklandi)", "Попытка изменить автоматический результат (заблокирована)"],
   DATA_ANONYMIZED: ["Ma'lumotlar anonimlashtirildi", "Данные обезличены"],
+  APPEAL_SUBMITTED: ["Nomzod apellyatsiya berdi", "Кандидат подал апелляцию"],
 };
 
 /** Independent observer (compliance / anti-corruption unit): every human intervention arrives here automatically. */
@@ -32,6 +34,7 @@ export default function ObserverPage() {
     <div className="space-y-5">
       <PageHeader title={L("Mustaqil kuzatuvchi", "Независимый наблюдатель")} icon={BellRing}
         subtitle={L("Avtomatik jarayonga har qanday inson aralashuvi shu yerga o‘zi tushadi. Signalni o‘chirib yoki yashirib bo‘lmaydi; administrator uni faqat ko‘ra oladi, tasdiqlashni esa faqat kuzatuvchi (auditor) qiladi.", "Любое вмешательство человека в автоматический процесс попадает сюда само. Сигнал нельзя удалить или скрыть: администратор может только смотреть, подтверждает получение только наблюдатель (аудитор/комплаенс).")} />
+      <ObserverPanel c={s.sealed} />
       <div className="grid gap-3 sm:grid-cols-3">
         <Card className="p-4"><p className="text-xs text-muted-foreground">{L("Yangi signallar", "Новые сигналы")}</p><p className="text-3xl font-bold tabular-nums text-red-600">{fresh}</p></Card>
         <Card className="p-4"><p className="text-xs text-muted-foreground">{L("Jami aralashuvlar", "Всего вмешательств")}</p><p className="text-3xl font-bold tabular-nums">{alerts.length}</p></Card>

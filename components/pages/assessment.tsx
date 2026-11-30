@@ -54,7 +54,6 @@ export default function AssessmentPage() {
 const STEPS: Txt[] = [
   { ru: "Начало", uz: "Boshlash" },
   { ru: "Тест", uz: "Test" },
-  { ru: "Рабочий день", uz: "Ish kuni" },
   { ru: "Эссе", uz: "Esse" },
   { ru: "Собеседование", uz: "Suhbat" },
 ];
@@ -99,7 +98,7 @@ function Flow() {
 
   return (
     <div>
-      <Stepper step={step} />
+      <Stepper step={step >= 3 ? step - 1 : step} />
       {step === 0 && (
         <Card className="space-y-4 p-6">
           <h1 className="text-2xl font-semibold tracking-tight">{L("Halollik bahosi", "Оценка добросовестности кандидата")}</h1>
@@ -119,9 +118,7 @@ function Flow() {
         </Card>
       )}
 
-      {step === 1 && <MethodTest methodology={methodology} seed={seed} onDone={(r) => { setMethodResp(r); setStep(2); }} />}
-
-      {step === 2 && <SimDay onDone={(r) => { setSimResp(r); setStep(3); }} />}
+      {step === 1 && <MethodTest methodology={methodology} seed={seed} onDone={(r) => { setMethodResp(r); setStep(3); }} />}
 
       {step === 3 && (
         <div className="space-y-4">
@@ -323,7 +320,7 @@ function FullResult({ r }: { r: AssessmentResult }) {
       <Card className="overflow-hidden">
         <div className="grid gap-5 p-6 md:grid-cols-[auto_auto_1fr]" style={{ borderTop: `6px solid ${color}` }}>
           <div className="text-center md:w-44">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{L("Korrupsion xavf", "Коррупционный риск")}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{L("Suhbat uchun signal", "Сигнал для интервью")}</p>
             <div className="text-6xl font-bold tabular-nums" style={{ color }}>{r.score}%</div>
             <div className="mt-1 font-semibold" style={{ color }}>{tx(LEVEL_TXT[r.level])}</div>
           </div>
