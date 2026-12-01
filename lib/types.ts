@@ -153,7 +153,9 @@ export type AuditAction =
   | "METHOD_ACTIVATED"
   | "METHOD_DELETED"
   | "MANUAL_EDIT_BLOCKED"
-  | "ALERT_ACKNOWLEDGED";
+  | "ALERT_ACKNOWLEDGED"
+  | "COMMITTEE_DRAWN"
+  | "INVITES_SENT";
 
 export interface AuditEntry {
   id: string;

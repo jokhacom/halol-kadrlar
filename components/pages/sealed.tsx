@@ -1,10 +1,11 @@
 "use client";
-import { AlertTriangle, BadgeCheck, CheckCircle2, ClipboardCheck, Copy, Dices, EyeOff, Fingerprint, Gavel, KeyRound, Lock, Megaphone, ReceiptText, RotateCcw, ShieldAlert, Unlock, UserRound, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, BadgeCheck, CheckCircle2, ClipboardCheck, Copy, Dices, EyeOff, Fingerprint, Gavel, KeyRound, Lock, Megaphone, ReceiptText, RotateCcw, Send, Timer, ShieldAlert, Unlock, UserRound, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useL, useTx } from "@/components/method-test";
 import { Badge, Button, Card, Input, Label, Table, Td, Textarea, Th, useToast } from "@/components/ui/primitives";
 import { useNavigate, useQuery } from "@/lib/nav";
-import { coiFlags, currentSeals, favorFlags, fingerprint, isRecused, maskCode, POOL, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type SealedContest } from "@/lib/sealed";
+import { coiFlags, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, POOL, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type SealedContest } from "@/lib/sealed";
+import { useSlogan } from "@/lib/i18n";
 import { DEMO_PASSWORD, useStore } from "@/lib/store";
 import { TEST_QUESTIONS } from "@/lib/test-bank";
 import { cn, fmtDateTime } from "@/lib/utils";
@@ -40,6 +41,7 @@ function useMyApplication(c: SealedContest) {
 /** Main flow: a competition whose scores cannot be quietly changed. */
 export default function SealedPage() {
   const s = useStore();
+  const slogan = useSlogan();
   const L = useL();
   const tx = useTx();
   const q = useQuery();
@@ -57,7 +59,8 @@ export default function SealedPage() {
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand">{tx(c.title)} · {c.id}</p>
-          <h1 className="text-2xl font-semibold tracking-tight md:text-[28px]">{L("Jimgina o‘zgartirib bo‘lmaydigan ball", "Балл, который нельзя тихо поменять")}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight md:text-[28px]">{slogan.title}</h1>
+          <p className="text-base font-medium text-brand">{slogan.sub}</p>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{L("Komissiya ism emas, kodni ko‘radi. Har bir ball qo‘yilgan zahoti muhrlanadi. Har qanday o‘zgarishni nomzod ham, mustaqil kuzatuvchi ham darhol ko‘radi.", "Комиссия видит код, а не имя. Каждый балл запечатывается в момент выставления. Любое изменение сразу видят кандидат и независимый наблюдатель.")}</p>
         </div>
         <div className={cn("flex items-center gap-2 rounded-xl border px-3 py-2 text-xs", chain.ok ? "border-teal-600/30 bg-teal-50 text-teal-800 dark:bg-teal-500/10 dark:text-teal-200" : "border-red-500/40 bg-red-50 text-red-800")}>
@@ -104,7 +107,6 @@ function StepAnnounce({ c }: { c: SealedContest }) {
   const tx = useTx();
   const toast = useToast();
   const [title, setTitle] = useState("");
-  const [seed, setSeed] = useState(`TDTrU-${new Date().toISOString().slice(0, 10)}`);
   const [qs, setQs] = useState<string[]>(QUESTION_BANK.slice(0, 5).map((q) => q.id));
   return (
     <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
@@ -123,24 +125,25 @@ function StepAnnounce({ c }: { c: SealedContest }) {
       <div className="space-y-5">
         <Card className="space-y-3 p-5">
           <p className="flex items-center gap-2 font-semibold"><Dices className="h-4 w-4 text-brand" />{L("Komissiya qur'a bilan", "Комиссия по жребию")}</p>
-          <p className="text-sm text-muted-foreground">{L("Tizim pul ichidan 3 kishini tanlaydi. Qur'a kaliti e'lon qilinadi — istalgan kishi natijani qayta hisoblab tekshira oladi.", "Система выбирает 3 человек из пула. Ключ жребия публикуется — любой может пересчитать и проверить результат.")}</p>
+          <p className="text-sm text-muted-foreground">{L("Kalitni tizim tasodifiy yaratadi. E'lon paytida faqat uning xeshi chiqadi, kalitning o‘zi qur'a vaqtida ochiladi. Shuning uchun kalitni oldindan hech kim bilmaydi va “kerakli” komissiyani tanlab bo‘lmaydi.", "Ключ генерирует система случайно. При объявлении публикуется только его хэш, сам ключ раскрывается в момент жребия. Поэтому заранее ключ не знает никто и подобрать «нужную» комиссию нельзя.")}</p>
           <ul className="grid gap-1.5 text-sm">{c.pool.map((id) => (
             <li key={id} className={cn("flex items-center justify-between rounded-lg px-3 py-2", c.committee.includes(id) ? "bg-brand-50 font-medium dark:bg-brand/15" : "bg-muted/50 text-muted-foreground")}>
               <span>{evName(id)}</span>{c.committee.includes(id) ? <Badge>{L(`a'zo №${memberNo(c, id)}`, `член №${memberNo(c, id)}`)}</Badge> : <span className="text-xs">{L("pulda", "в пуле")}</span>}
             </li>
           ))}</ul>
-          <p className="font-mono text-xs text-muted-foreground">{L("Kalit", "Ключ")}: {c.drawSeed}</p>
+          <DrawProof c={c} />
         </Card>
+        <HhCard c={c} />
         {s.role === "admin" && (
           <Card className="space-y-3 p-5">
             <p className="font-semibold">{L("Yangi tanlov e'lon qilish", "Объявить новый конкурс")}</p>
             <div><Label>{L("Lavozim", "Должность")}</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={L("Masalan: dispetcher", "Например: диспетчер")} /></div>
-            <div><Label>{L("Qur'a kaliti (ochiq e'lon qilinadi)", "Ключ жребия (публикуется открыто)")}</Label><Input value={seed} onChange={(e) => setSeed(e.target.value)} /></div>
+            <p className="text-xs text-muted-foreground">{L("Qur'a kalitini tizim yaratadi: hozir faqat xeshi e'lon qilinadi, qur'a keyinroq alohida tugma bilan o‘tkaziladi.", "Ключ жребия создаёт система: сейчас публикуется только его хэш, жребий проводится позже отдельной кнопкой.")}</p>
             <div><Label>{L("Savollar banki", "Банк вопросов")}</Label>
               <div className="space-y-1">{QUESTION_BANK.map((qq) => <label key={qq.id} className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={qs.includes(qq.id)} onChange={(e) => setQs(e.target.checked ? [...qs, qq.id] : qs.filter((x) => x !== qq.id))} />{tx(qq.text)}</label>)}</div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button disabled={!title.trim()} onClick={() => { const r = s.createSealed({ titleRu: title, titleUz: title, questionIds: qs, seed }); toast.show(r.ok ? L("Tanlov e'lon qilindi", "Конкурс объявлен") : r.error, r.ok ? "ok" : "err"); }}><Megaphone className="h-4 w-4" />{L("E'lon qilish va qur'a", "Объявить и провести жребий")}</Button>
+              <Button disabled={!title.trim()} onClick={() => { const r = s.createSealed({ titleRu: title, titleUz: title, questionIds: qs }); toast.show(r.ok ? L("Tanlov e'lon qilindi", "Конкурс объявлен") : r.error, r.ok ? "ok" : "err"); }}><Megaphone className="h-4 w-4" />{L("E'lon qilish", "Объявить конкурс")}</Button>
               <Button variant="ghost" onClick={() => { s.resetSealed(); toast.show(L("Demo tanlov tiklandi", "Демо-конкурс восстановлен")); }}><RotateCcw className="h-4 w-4" />{L("Demo’ni tiklash", "Сбросить демо")}</Button>
             </div>
           </Card>
@@ -151,6 +154,54 @@ function StepAnnounce({ c }: { c: SealedContest }) {
   );
 }
 
+/** Commit–reveal proof: hash published at announcement, key revealed at the draw, anyone can recompute. */
+function DrawProof({ c }: { c: SealedContest }) {
+  const s = useStore();
+  const L = useL();
+  const toast = useToast();
+  const d = drawCheck(c);
+  return (
+    <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-xs">
+      {c.drawCommit && <p><span className="text-muted-foreground">{L("1. Kalit xeshi oldindan e'lon qilingan", "1. Хэш ключа опубликован заранее")}{c.commitAt && ` · ${fmtDateTime(c.commitAt)}`}:</span><br /><span className="break-all font-mono">{c.drawCommit}</span></p>}
+      {d.drawn ? (<>
+        <p><span className="text-muted-foreground">{L("2. Kalit qur'a vaqtida ochildi", "2. Ключ раскрыт в момент жребия")}{c.drawAt && ` · ${fmtDateTime(c.drawAt)}`}:</span><br /><span className="break-all font-mono">{c.drawSeed}</span></p>
+        <p className={cn("flex items-center gap-1.5 font-medium", d.ok ? "text-teal-700 dark:text-teal-300" : "text-red-600")}>{d.ok ? <BadgeCheck className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}{d.ok ? L("sha256(kalit) = e'lon qilingan xesh. Kalit almashtirilmagan.", "sha256(ключ) = опубликованный хэш. Ключ не подменён.") : L("Kalit xeshga mos emas!", "Ключ не совпадает с хэшем!")}</p>
+      </>) : (
+        <div className="space-y-2">
+          <p className="text-muted-foreground">{L("2. Kalit hali sir. Qur'a o‘tkazilganda ochiladi.", "2. Ключ пока секретный. Он раскроется при жребии.")}</p>
+          {s.role === "admin" && <Button size="sm" onClick={() => { const r = s.drawSealed(); toast.show(r.ok ? L("Qur'a o‘tkazildi, kalit ochildi", "Жребий проведён, ключ раскрыт") : r.error, r.ok ? "ok" : "err"); }}><Dices className="h-4 w-4" />{L("Qur'ani o‘tkazish", "Провести жребий")}</Button>}
+        </div>
+      )}
+      {toast.node}
+    </div>
+  );
+}
+
+/** hh.uz import: the system, not HR, sends every applicant the contest link, and logs it. */
+function HhCard({ c }: { c: SealedContest }) {
+  const s = useStore();
+  const L = useL();
+  const toast = useToast();
+  const g = hhGap(c);
+  const list = c.hh ?? [];
+  return (
+    <Card className="space-y-3 p-5">
+      <p className="flex items-center gap-2 font-semibold"><Send className="h-4 w-4 text-brand" />{L("hh.uz arizalari: havolani tizim yuboradi", "Отклики с hh.uz: ссылку отправляет система")}</p>
+      <p className="text-sm text-muted-foreground">{L("HR kimga havola yuborishni tanlay olmaydi. hh'dagi har bir arizachi havolani avtomatik oladi, har bir yuborish jurnalga yoziladi.", "HR не выбирает, кому отправить ссылку. Каждый откликнувшийся на hh получает её автоматически, каждая отправка пишется в журнал.")}</p>
+      <div className="grid grid-cols-3 gap-2 text-center text-xs">
+        <div className="rounded-lg bg-muted/50 p-2"><p className="text-lg font-bold tabular-nums">{g.imported}</p>{L("hh'da ariza", "откликов на hh")}</div>
+        <div className="rounded-lg bg-muted/50 p-2"><p className="text-lg font-bold tabular-nums text-teal-700 dark:text-teal-300">{g.invited}</p>{L("havola yuborildi", "ссылок отправлено")}</div>
+        <div className={cn("rounded-lg p-2", g.flag ? "bg-amber-50 dark:bg-amber-500/10" : "bg-muted/50")}><p className="text-lg font-bold tabular-nums">{g.participants}</p>{L("tanlovda", "в конкурсе")}</div>
+      </div>
+      {list.length > 0 && <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">{[...list].reverse().map((x) => (
+        <li key={x.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-muted/40 px-3 py-1.5"><span>{x.name} · {x.channel}</span><span className="text-muted-foreground">{L("tizim yubordi", "отправила система")} · {fmtDateTime(x.invitedAt)}</span></li>
+      ))}</ul>}
+      {s.role === "admin" && <Button size="sm" variant="outline" onClick={() => { const r = s.importHh(); toast.show(r.ok ? L(`${r.count} ta yangi ariza, havolalar yuborildi`, `${r.count} новых откликов, ссылки отправлены`) : r.error, r.ok ? "ok" : "err"); }}><Send className="h-4 w-4" />{L("hh'dan yangi arizalarni olish", "Подтянуть новые отклики с hh")}</Button>}
+      {toast.node}
+    </Card>
+  );
+}
+
 /* ───────── 2. Candidate: code + automatic test ───────── */
 function StepCandidate({ c }: { c: SealedContest }) {
   const s = useStore();
@@ -158,9 +209,6 @@ function StepCandidate({ c }: { c: SealedContest }) {
   const toast = useToast();
   const { me, remember } = useMyApplication(c);
   const [form, setForm] = useState({ fullName: "", district: "", employer: "" });
-  const order = useMemo(() => [...TEST_QUESTIONS.keys()].sort(() => Math.random() - 0.5), []);
-  const [ans, setAns] = useState<Record<number, number>>({});
-  const [started] = useState(() => Date.now());
 
   if (!me) return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -198,25 +246,72 @@ function StepCandidate({ c }: { c: SealedContest }) {
           <p className="text-sm">{L("Keyingi bosqich — tuzilgan suhbat. Natijadan keyin “Natija” ekranida kvitansiyangiz o‘zi ochiladi.", "Следующий этап — структурированное интервью. После итогов ваша квитанция сама откроется на экране «Итог».")}</p>
         </Card>
       ) : (
-        <Card className="space-y-4 p-5">
-          <p className="font-semibold">{L("Test: savollar tasodifiy tartibda, ball avtomatik", "Тест: вопросы в случайном порядке, балл ставит автомат")}</p>
-          {order.map((qi, k) => (
-            <div key={qi} className="space-y-1.5">
-              <p className="text-sm font-medium">{k + 1}. {TEST_QUESTIONS[qi].q}</p>
-              <div className="grid gap-1 sm:grid-cols-2">{TEST_QUESTIONS[qi].options.map((o, j) => (
-                <label key={j} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm", ans[qi] === j ? "border-brand bg-brand-50 dark:bg-brand/15" : "border-border")}><input type="radio" name={`q${qi}`} className="accent-brand" checked={ans[qi] === j} onChange={() => setAns({ ...ans, [qi]: j })} />{o}</label>
-              ))}</div>
-            </div>
-          ))}
-          <Button disabled={Object.keys(ans).length < TEST_QUESTIONS.length} onClick={() => {
-            const correct = TEST_QUESTIONS.filter((tq, i) => ans[i] === tq.answer).length;
-            const r = s.submitSealedTest(me.code, correct, TEST_QUESTIONS.length, Math.round((Date.now() - started) / 1000));
-            if (!r.ok) toast.show(r.error, "err");
-          }}><CheckCircle2 className="h-4 w-4" />{L("Topshirish", "Сдать тест")}</Button>
-        </Card>
+        <TimedTest code={me.code} />
       )}
       {toast.node}
     </div>
+  );
+}
+
+/* Test runner: one question at a time, a timer per question, no going back, leaving the page is logged. */
+const PER_Q = 45;
+function TimedTest({ code }: { code: string }) {
+  const s = useStore();
+  const L = useL();
+  const toast = useToast();
+  const order = useMemo(() => [...TEST_QUESTIONS.keys()].sort(() => Math.random() - 0.5), []);
+  const [pos, setPos] = useState(0);
+  const [ans, setAns] = useState<Record<number, number>>({});
+  const [left, setLeft] = useState(PER_Q);
+  const [timeouts, setTimeouts] = useState(0);
+  const [leaves, setLeaves] = useState(0);
+  const [started] = useState(() => Date.now());
+  const finished = useRef(false);
+  const qi = order[pos];
+
+  useEffect(() => {
+    let away = false;
+    const gone = () => { if (!away) { away = true; setLeaves((n) => n + 1); } };
+    const back = () => { away = false; };
+    const vis = () => (document.visibilityState === "hidden" ? gone() : back());
+    document.addEventListener("visibilitychange", vis);
+    window.addEventListener("blur", gone);
+    window.addEventListener("focus", back);
+    return () => { document.removeEventListener("visibilitychange", vis); window.removeEventListener("blur", gone); window.removeEventListener("focus", back); };
+  }, []);
+  useEffect(() => { const id = setInterval(() => setLeft((x) => x - 1), 1000); return () => clearInterval(id); }, []);
+
+  function advance(timedOut: boolean) {
+    if (finished.current) return;
+    const t = timeouts + (timedOut ? 1 : 0);
+    if (timedOut) setTimeouts(t);
+    if (pos + 1 < order.length) { setPos(pos + 1); setLeft(PER_Q); return; }
+    finished.current = true;
+    const correct = TEST_QUESTIONS.filter((tq, i) => ans[i] === tq.answer).length;
+    const r = s.submitSealedTest(code, correct, TEST_QUESTIONS.length, Math.round((Date.now() - started) / 1000), { tabLeaves: leaves, timeouts: t, perQuestionSec: PER_Q });
+    if (!r.ok) toast.show(r.error, "err");
+  }
+  useEffect(() => { if (left <= 0) advance(true); }, [left]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const q = TEST_QUESTIONS[qi];
+  return (
+    <Card className="space-y-4 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold">{L(`Savol ${pos + 1} / ${order.length}`, `Вопрос ${pos + 1} из ${order.length}`)}</p>
+        <span className={cn("flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-sm tabular-nums", left <= 10 ? "bg-red-50 text-red-600 dark:bg-red-500/10" : "bg-muted")}><Timer className="h-4 w-4" />{Math.max(0, left)} s</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className={cn("h-full transition-all", left <= 10 ? "bg-red-500" : "bg-brand")} style={{ width: `${(Math.max(0, left) / PER_Q) * 100}%` }} /></div>
+      <p className="text-sm font-medium">{q.q}</p>
+      <div className="grid gap-1.5 sm:grid-cols-2">{q.options.map((o, j) => (
+        <label key={j} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm", ans[qi] === j ? "border-brand bg-brand-50 dark:bg-brand/15" : "border-border")}><input type="radio" name={`q${qi}`} className="accent-brand" checked={ans[qi] === j} onChange={() => setAns({ ...ans, [qi]: j })} />{o}</label>
+      ))}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">{L(`Har bir savolga ${PER_Q} soniya, orqaga qaytib bo‘lmaydi. Vaqt tugasa, savol javobsiz o‘tadi.`, `На каждый вопрос ${PER_Q} секунд, вернуться назад нельзя. Если время вышло, вопрос уходит без ответа.`)}</p>
+        <Button disabled={ans[qi] === undefined} onClick={() => advance(false)}>{pos + 1 < order.length ? L("Keyingi", "Далее") : L("Topshirish", "Сдать тест")}</Button>
+      </div>
+      {leaves > 0 && <p className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-100"><AlertTriangle className="h-4 w-4" />{L(`Test sahifasidan chiqish qayd etildi: ${leaves} marta. Bu komissiya va kuzatuvchiga ko‘rinadi.`, `Уход со страницы теста записан: ${leaves} раз(а). Это увидят комиссия и наблюдатель.`)}</p>}
+      {toast.node}
+    </Card>
   );
 }
 
@@ -275,6 +370,7 @@ function InterviewForm({ c, code, eid }: { c: SealedContest; code: string; eid: 
         <p className="font-semibold">{L("Suhbat", "Интервью")}: <span className="font-mono">{code}</span></p>
         {sealed && <span className="flex items-center gap-1.5 rounded-lg bg-teal-50 px-2 py-1 font-mono text-xs text-teal-800 dark:bg-teal-500/10 dark:text-teal-200"><Lock className="h-3.5 w-3.5" />{L("muhr", "печать")} v{sealed.version} · {short(sealed.hash)}</span>}
       </div>
+      {(() => { const tt = c.candidates.find((x) => x.code === code)?.test; return tt && ((tt.tabLeaves ?? 0) > 0 || (tt.timeouts ?? 0) > 0) ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">{L(`Test signali (verdikt emas): sahifadan ${tt.tabLeaves ?? 0} marta chiqqan, ${tt.timeouts ?? 0} savolda vaqt tugagan. Suhbatda bilimini aniqlashtiring.`, `Сигнал теста (не вердикт): уходил со страницы ${tt.tabLeaves ?? 0} раз, на ${tt.timeouts ?? 0} вопросах вышло время. Уточните знания на интервью.`)}</p> : null; })()}
       {flag && <p className="text-xs text-muted-foreground">{L("Eslatma: tizim kichik moslikni qayd etdi (kuzatuvchiga ko‘rinadi).", "Примечание: система отметила слабое совпадение (видно наблюдателю).")}</p>}
       {c.questions.map((qq, i) => (
         <div key={qq.id} className="space-y-1.5">
@@ -410,9 +506,26 @@ export function ObserverPanel({ c }: { c: SealedContest }) {
   const changes = c.seals.filter((x) => x.change);
   const fp = fingerprint(c);
   const chain = verifyChain(c.seals);
+  const g = hhGap(c);
+  const tested = c.candidates.filter((x) => x.test && ((x.test.tabLeaves ?? 0) > 0 || (x.test.timeouts ?? 0) > 0));
   const post = `HALOL KADRLAR · ${c.id} · ${new Date().toISOString().slice(0, 10)}\n${L("Kunlik zanjir izi", "Отпечаток журнала за день")}: ${fp}\n${L("Muhrlar", "Печатей")}: ${c.seals.length}`;
   return (
     <div className="grid gap-5 lg:grid-cols-2">
+      <Card className="space-y-3 p-5">
+        <p className="flex items-center gap-2 font-semibold"><Send className={cn("h-4 w-4", g.flag ? "text-amber-600" : "text-brand")} />{L("hh.uz arizalari va tanlov ishtirokchilari", "Отклики на hh.uz и участники конкурса")}{g.flag && <Badge variant="neutral" className="text-amber-700">{L("signal", "сигнал")}</Badge>}</p>
+        <p className="text-sm">{L(`hh'da ${g.imported} ta ariza, tizim ${g.invited} ta havola yubordi, tanlovda ${g.participants} kishi.`, `На hh ${g.imported} откликов, система отправила ${g.invited} ссылок, в конкурсе ${g.participants} человек.`)}</p>
+        {g.flag ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">{L(`${g.missing} kishi tanlovga yetib kelmadi. Ularga havolani HR emas, tizim yuborgan — demak HR ularni “saralab” tashlay olmagan. Shunga qaramay ro‘yxatni tekshiring: kimdir bosim ostida voz kechgan bo‘lishi mumkin.`, `${g.missing} человек не дошли до конкурса. Ссылку им отправляла система, а не HR, значит, HR не мог их «отсеять». Всё равно проверьте список: кто-то мог отказаться под давлением.`)}</p>
+          : <p className="text-sm text-muted-foreground">{L("Farq yo‘q.", "Расхождений нет.")}</p>}
+      </Card>
+      <Card className="space-y-3 p-5">
+        <p className="flex items-center gap-2 font-semibold"><Timer className="h-4 w-4 text-amber-600" />{L("Test: sahifadan chiqish va vaqt tugashi", "Тест: уходы со страницы и истёкшее время")} <Badge variant="neutral">{tested.length}</Badge></p>
+        <p className="text-xs text-muted-foreground">{L("Bu verdikt emas, faqat suhbatchi uchun signal.", "Это не вердикт, а только сигнал для интервьюера.")}</p>
+        {tested.length === 0 ? <p className="text-sm text-muted-foreground">{L("Topilmadi.", "Не найдено.")}</p> : (
+          <ul className="space-y-1.5 text-sm">{tested.map((x) => (
+            <li key={x.code} className="flex flex-wrap justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2"><span className="font-mono">{x.code}</span><span>{L("chiqish", "уходов")}: <b>{x.test!.tabLeaves ?? 0}</b> · {L("vaqt tugagan", "время вышло")}: <b>{x.test!.timeouts ?? 0}</b></span></li>
+          ))}</ul>
+        )}
+      </Card>
       <Card className="space-y-3 p-5">
         <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4 text-red-600" />{L("Muhrdan keyingi o‘zgarishlar", "Изменения после запечатывания")} <Badge variant="neutral">{changes.length}</Badge></p>
         {changes.length === 0 ? <p className="text-sm text-muted-foreground">{L("Hozircha yo‘q.", "Пока нет.")}</p> : (

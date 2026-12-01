@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { coiFlags, demoContest, favorFlags, isRecused, makeCode, makeSeal, maskCode, newApplicationCode, receipt, sha256, verifyChain, type Seal } from "../lib/sealed.ts";
+import { coiFlags, demoContest, drawCheck, hhGap, hhImport, favorFlags, isRecused, makeCode, makeSeal, maskCode, newApplicationCode, receipt, sha256, verifyChain, type Seal } from "../lib/sealed.ts";
 
 test("sha256 matches node crypto", () => {
   for (const s of ["", "abc", "Балл, который нельзя тихо поменять", "x".repeat(1000)]) assert.equal(sha256(s), createHash("sha256").update(s).digest("hex"));
@@ -53,4 +53,18 @@ test("every application gets a fresh code; the candidate sees only the tail", ()
   assert.equal(forced, makeCode("HT-1:y"));
   assert.equal(maskCode("HK-7F3A75"), "HK-••••75");
   assert.equal(maskCode("HK-7F3A75", 3), "HK-•••A75");
+});
+
+test("lottery key is committed by hash before the draw and checkable after it", () => {
+  const c = demoContest();
+  assert.equal(drawCheck(c).ok, true);
+  assert.equal(drawCheck({ ...c, drawSeed: "TDTrU-2026-11-30" }).ok, false);
+  assert.equal(drawCheck({ ...c, committee: [] }).drawn, false);
+});
+
+test("observer flag when hh has more applicants than the contest", () => {
+  const c = demoContest();
+  const g = hhGap(c);
+  assert.equal(g.imported, 9); assert.equal(g.invited, 9); assert.equal(g.participants, 4); assert.equal(g.flag, true);
+  assert.equal(hhGap({ ...c, hh: hhImport(c.id, 0, 4, "t") }).flag, false);
 });
