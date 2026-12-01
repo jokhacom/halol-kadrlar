@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { coiFlags, demoContest, favorFlags, isRecused, makeSeal, receipt, sha256, verifyChain, type Seal } from "../lib/sealed.ts";
+import { coiFlags, demoContest, favorFlags, isRecused, makeCode, makeSeal, maskCode, newApplicationCode, receipt, sha256, verifyChain, type Seal } from "../lib/sealed.ts";
 
 test("sha256 matches node crypto", () => {
   for (const s of ["", "abc", "Балл, который нельзя тихо поменять", "x".repeat(1000)]) assert.equal(sha256(s), createHash("sha256").update(s).digest("hex"));
@@ -41,4 +41,16 @@ test("same surname is detected and the member is recused automatically", () => {
   const aziz = c.candidates.find((x) => x.fullName === "Aziz Karimov")!;
   assert.ok(coiFlags(c).some((f) => f.code === aziz.code && f.evaluatorId === "E02"));
   assert.ok(isRecused(c, aziz.code, "E02"));
+});
+
+test("every application gets a fresh code; the candidate sees only the tail", () => {
+  const taken = ["HK-AAAAAA"];
+  const a = newApplicationCode("HT-1", taken), b = newApplicationCode("HT-2", taken);
+  assert.match(a, /^HK-[0-9A-F]{6}$/);
+  assert.notEqual(a, b);
+  let n = 0;
+  const forced = newApplicationCode("HT-1", [makeCode("HT-1:x")], () => (n++ === 0 ? "x" : "y"));
+  assert.equal(forced, makeCode("HT-1:y"));
+  assert.equal(maskCode("HK-7F3A75"), "HK-••••75");
+  assert.equal(maskCode("HK-7F3A75", 3), "HK-•••A75");
 });

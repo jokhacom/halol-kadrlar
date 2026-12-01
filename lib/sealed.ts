@@ -1,6 +1,6 @@
 /**
  * "Балл, который нельзя тихо поменять" — sealed competition procedure.
- * The committee sees a code (HK-7F3A) instead of a name, everyone gets the same structured interview,
+ * The committee sees a code (HK-7F3A9C) instead of a name, everyone gets the same structured interview,
  * each member's score is sealed with SHA-256 the moment it is given and chained to the previous seal.
  * Any later change creates a new version with a reason, is visible on the candidate's receipt and alerts the observer.
  */
@@ -94,8 +94,36 @@ export const POOL: Evaluator[] = [
 /** Demo logins mapped to pool members (komissiya, komissiya2, komissiya3). */
 export const USER_EVALUATOR: Record<string, string> = { "U-COMM": "E01", "U-COMM2": "E02", "U-COMM3": "E03" };
 
+/** Deterministic code (used for the seeded demo candidates). */
 export function makeCode(seed: string): string {
-  return "HK-" + sha256(seed).slice(0, 4).toUpperCase();
+  return "HK-" + sha256(seed).slice(0, 6).toUpperCase();
+}
+
+/**
+ * A fresh code for every application: random salt, never derived from the person, so the same account
+ * gets an unrelated code in each contest. Unique within the contest.
+ */
+export function newApplicationCode(contestId: string, taken: Iterable<string>, rnd: () => string = randomSalt): string {
+  const used = new Set(taken);
+  for (;;) {
+    const code = makeCode(`${contestId}:${rnd()}`);
+    if (!used.has(code)) return code;
+  }
+}
+function randomSalt(): string {
+  const b = new Uint8Array(16);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(b);
+  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * What the candidate sees: only the last characters (HK-••••75). The full code stays with the committee,
+ * so a candidate cannot pass it to a committee member ("I am HK-7F3A9C, help me").
+ */
+export function maskCode(code: string, keep = 2): string {
+  const [pre, body = ""] = code.includes("-") ? [code.slice(0, code.indexOf("-") + 1), code.slice(code.indexOf("-") + 1)] : ["", code];
+  return pre + "•".repeat(Math.max(0, body.length - keep)) + body.slice(-keep);
 }
 
 /** Deterministic, verifiable draw: anyone can recompute it from the published seed. */
