@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useL, useTx } from "@/components/method-test";
 import { Badge, Button, Card, Input, Label, Table, Td, Textarea, Th, useToast } from "@/components/ui/primitives";
 import { useNavigate, useQuery } from "@/lib/nav";
-import { coiFlags, currentSeals, favorFlags, fingerprint, isRecused, POOL, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type SealedContest } from "@/lib/sealed";
+import { coiFlags, currentSeals, favorFlags, fingerprint, isRecused, maskCode, POOL, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type SealedContest } from "@/lib/sealed";
 import { DEMO_PASSWORD, useStore } from "@/lib/store";
 import { TEST_QUESTIONS } from "@/lib/test-bank";
 import { cn, fmtDateTime } from "@/lib/utils";
@@ -20,6 +20,22 @@ const STEPS: { n: Step; icon: typeof Megaphone; ru: string; uz: string; who: { r
 const evName = (id: string) => POOL.find((e) => e.id === id)?.name ?? id;
 const memberNo = (c: SealedContest, id: string) => c.committee.indexOf(id) + 1;
 const short = (h: string) => `${h.slice(0, 8)}…${h.slice(-4)}`;
+const appKey = (c: SealedContest) => `hk-app-${c.id}`;
+
+/**
+ * The candidate's own application in this contest. The full code is kept internally (never shown);
+ * the candidate is recognised by this browser's application or by their logged-in account.
+ */
+function useMyApplication(c: SealedContest) {
+  const s = useStore();
+  const [stored, setStored] = useState<string | null>(null);
+  useEffect(() => { try { setStored(localStorage.getItem(appKey(c))); } catch {} }, [c.id]);
+  const byBrowser = c.candidates.find((x) => x.code === stored);
+  const byAccount = s.user ? [...c.candidates].reverse().find((x) => x.userId === s.user!.id) : undefined;
+  const me = byBrowser ?? (stored === "" ? undefined : byAccount);
+  const remember = (code: string | null) => { try { localStorage.setItem(appKey(c), code ?? ""); } catch {} setStored(code ?? ""); };
+  return { me, remember };
+}
 
 /** Main flow: a competition whose scores cannot be quietly changed. */
 export default function SealedPage() {
@@ -140,9 +156,7 @@ function StepCandidate({ c }: { c: SealedContest }) {
   const s = useStore();
   const L = useL();
   const toast = useToast();
-  const [code, setCode] = useState<string | null>(null);
-  useEffect(() => { try { setCode(localStorage.getItem(`hk-code-${c.id}`)); } catch {} }, [c.id]);
-  const me = c.candidates.find((x) => x.code === code);
+  const { me, remember } = useMyApplication(c);
   const [form, setForm] = useState({ fullName: "", district: "", employer: "" });
   const order = useMemo(() => [...TEST_QUESTIONS.keys()].sort(() => Math.random() - 0.5), []);
   const [ans, setAns] = useState<Record<number, number>>({});
@@ -157,12 +171,12 @@ function StepCandidate({ c }: { c: SealedContest }) {
           <div><Label>{L("Yashash tumani", "Район проживания")}</Label><Input value={form.district} onChange={(e) => setForm({ ...form, district: e.target.value })} placeholder="Chilonzor" /></div>
           <div><Label>{L("Oldingi ish joyi", "Прошлое место работы")}</Label><Input value={form.employer} onChange={(e) => setForm({ ...form, employer: e.target.value })} placeholder="TDTrU" /></div>
         </div>
-        <Button onClick={() => { const r = s.registerSealed(form); if (!r.ok) return toast.show(r.error, "err"); try { localStorage.setItem(`hk-code-${c.id}`, r.code!); } catch {} setCode(r.code!); }}><KeyRound className="h-4 w-4" />{L("Kod olish", "Получить код")}</Button>
+        <Button onClick={() => { const r = s.registerSealed(form); if (!r.ok) return toast.show(r.error, "err"); remember(r.code!); }}><KeyRound className="h-4 w-4" />{L("Kod olish", "Получить код")}</Button>
         <p className="text-xs text-muted-foreground">{L("Tuman va ish joyi faqat manfaatlar to‘qnashuvini avtomatik tekshirish uchun kerak. Komissiya ularni ko‘rmaydi.", "Район и место работы нужны только для автоматической проверки конфликта интересов. Комиссия их не видит.")}</p>
       </Card>
       <Card className="space-y-2 p-5 text-sm text-muted-foreground">
         <p className="flex items-center gap-2 font-semibold text-foreground"><EyeOff className="h-4 w-4 text-brand" />{L("Komissiya ismingizni ko‘rmaydi", "Комиссия не увидит ваше имя")}</p>
-        <p>{L("Siz HK-XXXX ko‘rinishidagi kod olasiz. Ismlar faqat barcha baholar muhrlangandan keyin ochiladi.", "Вы получите код вида HK-XXXX. Имена раскрываются только после того, как все баллы запечатаны.")}</p>
+        <p>{L("Har bir tanlov uchun yangi kod yaratiladi, hatto o‘sha akkaunt uchun ham. To‘liq kodni faqat komissiya ko‘radi; siz faqat oxirgi 2 belgini ko‘rasiz (HK-••••75). Shuning uchun kodni komissiya a'zosiga aytib, “o‘zimnikini” ko‘rsatib bo‘lmaydi.", "Для каждого конкурса создаётся новый код, даже для того же аккаунта. Полный код видит только комиссия, вы видите лишь 2 последних символа (HK-••••75). Поэтому назвать свой код члену комиссии и «показать, кто я» невозможно.")}</p>
         <p>{L("Demo uchun: familiyani “Karimov” deb yozib ko‘ring — tizim komissiya a'zosi Karimova bilan to‘qnashuvni o‘zi topadi.", "Для демо: укажите фамилию «Karimov» — система сама найдёт конфликт с членом комиссии Karimova.")}</p>
       </Card>
       {toast.node}
@@ -172,16 +186,16 @@ function StepCandidate({ c }: { c: SealedContest }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
       <Card className="space-y-3 p-5 text-center">
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">{L("Sizning kodingiz", "Ваш код")}</p>
-        <p className="font-mono text-4xl font-bold tracking-wider text-brand">{me.code}</p>
-        <p className="text-sm text-muted-foreground">{L("Komissiya faqat shu kodni ko‘radi.", "Комиссия видит только этот код.")}</p>
-        <Button variant="ghost" size="sm" onClick={() => { try { localStorage.removeItem(`hk-code-${c.id}`); } catch {} setCode(null); }}>{L("Boshqa nomzod", "Другой кандидат")}</Button>
+        <p className="text-xs uppercase tracking-wide text-muted-foreground">{L("Sizning kodingiz (shu tanlov uchun)", "Ваш код (только для этого конкурса)")}</p>
+        <p className="font-mono text-4xl font-bold tracking-wider text-brand">{maskCode(me.code)}</p>
+        <p className="text-sm text-muted-foreground">{L("To‘liq kodni faqat komissiya ko‘radi, siz emas. Natijada o‘zingizni shu oxirgi belgilar va akkauntingiz orqali topasiz.", "Полный код видит только комиссия, даже вы его не видите. В итогах вы узнаете себя по этим последним символам и по своему аккаунту.")}</p>
+        <Button variant="ghost" size="sm" onClick={() => remember(null)}>{L("Boshqa nomzod", "Другой кандидат")}</Button>
       </Card>
       {me.test ? (
         <Card className="space-y-2 p-5">
           <p className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5 text-teal-600" />{L("Test avtomatik baholandi", "Тест оценён автоматически")}: {me.test.score} / 100</p>
           <p className="text-sm text-muted-foreground">{me.test.correct}/{me.test.total} · {me.test.durationSec} s · {L("ballni hech kim qo‘lda o‘zgartira olmaydi", "балл никто не может изменить вручную")}</p>
-          <p className="text-sm">{L("Keyingi bosqich — tuzilgan suhbat. Natijadan keyin kvitansiyani “Natija” ekranida kodingiz bilan tekshiring.", "Следующий этап — структурированное интервью. После итогов проверьте квитанцию на экране «Итог» по своему коду.")}</p>
+          <p className="text-sm">{L("Keyingi bosqich — tuzilgan suhbat. Natijadan keyin “Natija” ekranida kvitansiyangiz o‘zi ochiladi.", "Следующий этап — структурированное интервью. После итогов ваша квитанция сама откроется на экране «Итог».")}</p>
         </Card>
       ) : (
         <Card className="space-y-4 p-5">
@@ -298,8 +312,11 @@ function StepResult({ c }: { c: SealedContest }) {
   const L = useL();
   const toast = useToast();
   const rows = ranking(c);
+  const { me } = useMyApplication(c);
+  const isCandidate = s.role === "candidate" || !s.role;
   const [code, setCode] = useState("");
   const revealed = c.stage === "revealed";
+  const shown = (x: string) => (isCandidate ? maskCode(x) : x);
   return (
     <div className="space-y-5">
       <Card>
@@ -312,9 +329,9 @@ function StepResult({ c }: { c: SealedContest }) {
         <Table>
           <thead><tr><Th>#</Th><Th>{L("Kod", "Код")}</Th><Th>{L("Nomzod", "Кандидат")}</Th><Th className="text-right">{L("Test", "Тест")}</Th><Th className="text-right">{L("Suhbat", "Интервью")}</Th><Th className="text-right">{L("Jami", "Итог")}</Th><Th>{L("Muhrlar", "Печати")}</Th></tr></thead>
           <tbody>{rows.map((r, i) => (
-            <tr key={r.cand.code}>
+            <tr key={r.cand.code} className={isCandidate && me?.code === r.cand.code ? "bg-brand-50 dark:bg-brand/15" : ""}>
               <Td className="font-semibold">{r.total != null ? i + 1 : "—"}</Td>
-              <Td className="font-mono">{r.cand.code}</Td>
+              <Td className="whitespace-nowrap font-mono">{shown(r.cand.code)}{isCandidate && me?.code === r.cand.code && <Badge className="ml-2">{L("siz", "вы")}</Badge>}</Td>
               <Td>{revealed ? r.cand.fullName : <span className="flex items-center gap-1 text-muted-foreground"><EyeOff className="h-3.5 w-3.5" />{L("yashirin", "скрыто")}</span>}</Td>
               <Td className="text-right tabular-nums">{r.cand.test ? r.test : "—"}</Td>
               <Td className="text-right tabular-nums">{r.interview ?? "—"}</Td>
@@ -326,15 +343,20 @@ function StepResult({ c }: { c: SealedContest }) {
       </Card>
       <Card className="space-y-3 p-5">
         <p className="flex items-center gap-2 font-semibold"><ReceiptText className="h-4 w-4 text-brand" />{L("Nomzod kvitansiyasi", "Квитанция кандидата")}</p>
-        <div className="flex max-w-md gap-2"><Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="HK-7F3A" /><Button variant="outline" onClick={() => setCode(c.candidates[0]?.code ?? "")}>{L("Namuna", "Пример")}</Button></div>
-        {c.candidates.some((x) => x.code === code) && <Receipt c={c} code={code} />}
+        {isCandidate ? (me ? <Receipt c={c} code={me.code} masked /> : (
+          <p className="text-sm text-muted-foreground">{L("Kvitansiya nomzodga o‘z akkaunti orqali ko‘rinadi. Kodni yozish shart emas — to‘liq kodni nomzod bilmaydi. Avval 2-ekranda ro‘yxatdan o‘ting yoki nomzod sifatida kiring.", "Квитанция открывается кандидату через его аккаунт. Вводить код не нужно — полного кода кандидат не знает. Сначала зарегистрируйтесь на экране 2 или войдите как кандидат.")}</p>
+        )) : (<>
+          <p className="text-xs text-muted-foreground">{L("Xodim ko‘rinishi: to‘liq kodlar. Nomzod o‘z kvitansiyasini faqat niqoblangan kod bilan ko‘radi.", "Вид сотрудника: полные коды. Кандидат видит свою квитанцию только с замаскированным кодом.")}</p>
+          <div className="flex flex-wrap gap-2">{c.candidates.map((x) => <Button key={x.code} size="sm" variant={code === x.code ? "default" : "outline"} className="font-mono" onClick={() => setCode(x.code)}>{x.code}</Button>)}</div>
+          {c.candidates.some((x) => x.code === code) && <Receipt c={c} code={code} />}
+        </>)}
       </Card>
       {toast.node}
     </div>
   );
 }
 
-function Receipt({ c, code }: { c: SealedContest; code: string }) {
+function Receipt({ c, code, masked }: { c: SealedContest; code: string; masked?: boolean }) {
   const L = useL();
   const s = useStore();
   const r = receipt(c, code);
@@ -342,7 +364,7 @@ function Receipt({ c, code }: { c: SealedContest; code: string }) {
   const [sent, setSent] = useState(false);
   return (
     <div className="space-y-3 rounded-xl border border-dashed border-border p-4 text-sm">
-      <div className="flex flex-wrap justify-between gap-2"><span className="font-mono font-semibold">{code}</span><span className="font-mono text-xs">{L("Kvitansiya", "Квитанция")} #{short(r.hash)}</span></div>
+      <div className="flex flex-wrap justify-between gap-2"><span className="font-mono font-semibold">{masked ? maskCode(code) : code}{masked && <span className="ml-2 font-sans text-xs font-normal text-muted-foreground">{L("sizning arizangiz", "ваша заявка")}</span>}</span><span className="font-mono text-xs">{L("Kvitansiya", "Квитанция")} #{short(r.hash)}</span></div>
       <p className={cn("flex items-center gap-2 font-medium", r.chain.ok && !r.changes.length ? "text-teal-700 dark:text-teal-300" : "text-red-600")}>
         {r.chain.ok && !r.changes.length ? <><BadgeCheck className="h-4 w-4" />{L("Muhrdan keyin hech bir ball o‘zgartirilmagan, zanjir butun", "После запечатывания ни один балл не менялся, цепочка цела")}</> : <><AlertTriangle className="h-4 w-4" />{r.chain.ok ? L(`Muhrdan keyin ${r.changes.length} ta o‘zgarish — apellyatsiya qilishingiz mumkin`, `После запечатывания ${r.changes.length} изменение(я) — вы можете подать апелляцию`) : L("Zanjir buzilgan!", "Цепочка нарушена!")}</>}
       </p>

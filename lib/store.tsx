@@ -8,13 +8,13 @@ import { fnvHash } from "./rng";
 import { DEFAULT_TEST_TIME_LIMIT_SEC, scoreTest, TEST_QUESTIONS } from "./test-bank";
 import { DEMO_ASSESSMENTS, type AssessmentInput } from "./integrity";
 import { DEFAULT_METHODOLOGY, type Methodology } from "./methodology";
-import { demoContest, drawCommittee, isRecused, makeCode, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type SealedContest } from "./sealed";
+import { demoContest, drawCommittee, isRecused, newApplicationCode, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type SealedContest } from "./sealed";
 import type {
   AccessLog, AppealStatus, AuditEntry, COIDeclaration, Candidate, CaseStatus, Competition, InterviewCriterion,
   InvestigationCase, Role, Stage, User, Weights,
 } from "./types";
 
-const KEY = "hk-state-v6";
+const KEY = "hk-state-v7";
 const STATIC_PREVIEW = process.env.NEXT_PUBLIC_STATIC_PREVIEW === "1";
 export const DEMO_PASSWORD = "Demo2026!";
 
@@ -740,7 +740,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const name = fullName.trim().replace(/\s+/g, " ");
       if (name.split(" ").length < 2 || name.length > 80) return deny("Ism va familiyani kiriting.");
       if (c.stage === "revealed") return deny("Tanlov yakunlangan.");
-      const code = makeCode(`${c.id}:${name}:${Date.now()}`);
+      const code = newApplicationCode(c.id, c.candidates.map((x) => x.code));
       const ts = now();
       const cand = { code, fullName: name, surname: name.split(" ")[1] ?? "", district: district.trim(), employer: employer.trim(), userId: user?.id, registeredAt: ts };
       const a = actor();

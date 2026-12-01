@@ -14,7 +14,7 @@ export default function LandingPage() {
   const navigate = useNavigate();
   async function demo() { await s.login("admin", DEMO_PASSWORD); navigate("/tanlov?s=1"); }
   const how = [
-    [EyeOff, L("Ism emas, kod", "Код вместо имени"), L("Komissiya nomzodni HK-7F3A kodi bilan ko‘radi. Ismlar faqat barcha baholar muhrlangandan keyin ochiladi.", "Комиссия видит кандидата как HK-7F3A. Имена раскрываются только после того, как все баллы запечатаны.")],
+    [EyeOff, L("Ism emas, kod", "Код вместо имени"), L("Har bir tanlovda yangi kod: komissiya HK-7F3A9C ni ko‘radi, nomzod esa faqat HK-••••9C ni. Ismlar barcha baholar muhrlangandan keyin ochiladi.", "Новый код на каждый конкурс: комиссия видит HK-7F3A9C, а сам кандидат только HK-••••9C. Имена раскрываются после того, как все баллы запечатаны.")],
     [Users, L("Qur'a va to‘qnashuv tekshiruvi", "Жребий и проверка конфликта"), L("Komissiya ochiq kalit bilan qur'a orqali tanlanadi; familiya, tuman, ish joyi mosligi avtomatik tekshiriladi.", "Комиссия выбирается жребием с открытым ключом; совпадения фамилии, района и места работы проверяются автоматически.")],
     [Gavel, L("Hamma uchun bir xil suhbat", "Одинаковое интервью для всех"), L("5 ta savol, har bir ball uchun javob namunasi. Test esa avtomatik baholanadi.", "5 вопросов, у каждого балла есть пример ответа. Тест оценивается автоматически.")],
     [Lock, L("Muhr", "Печать"), L("Ball qo‘yilgan zahoti SHA-256 bilan muhrlanadi va oldingi muhrga bog‘lanadi.", "Балл запечатывается SHA-256 в момент выставления и связывается с предыдущей печатью.")],
