@@ -105,3 +105,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
 }
 export const useI18n = () => useContext(Ctx);
+
+/** The product slogan, written out by hand in all three languages (not machine-transliterated). */
+export const SLOGAN: Record<Lang, { title: string; sub: string }> = {
+  uz: { title: "Lavozimni sotib bo‘lmaydi", sub: "Ballni na soxtalashtirib, na jimgina tuzatib bo‘ladi" },
+  uzc: { title: "Лавозимни сотиб бўлмайди", sub: "Баллни на сохталаштириб, на жимгина тузатиб бўлади" },
+  ru: { title: "Должность нельзя купить", sub: "Балл нельзя ни подделать, ни тихо исправить" },
+};
+export const useSlogan = () => SLOGAN[useContext(Ctx).lang];

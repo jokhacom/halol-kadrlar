@@ -2,7 +2,7 @@
 import { ArrowRight, BellRing, EyeOff, Fingerprint, Gavel, Lock, ReceiptText, ShieldCheck, Users } from "lucide-react";
 import { DemoBanner, LangSwitcher, Logo, ThemeToggle } from "@/components/app-shell";
 import { Button } from "@/components/ui/primitives";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, useSlogan } from "@/lib/i18n";
 import { useNavigate } from "@/lib/nav";
 import { DEMO_PASSWORD, useStore } from "@/lib/store";
 
@@ -10,6 +10,7 @@ import { DEMO_PASSWORD, useStore } from "@/lib/store";
 export default function LandingPage() {
   const s = useStore();
   const { lang } = useI18n();
+  const slogan = useSlogan();
   const L = (uz: string, ru: string) => (lang === "ru" ? ru : uz);
   const navigate = useNavigate();
   async function demo() { await s.login("admin", DEMO_PASSWORD); navigate("/tanlov?s=1"); }
@@ -31,7 +32,8 @@ export default function LandingPage() {
       <main className="mx-auto max-w-5xl px-4 pb-16">
         <section className="py-10 text-center md:py-16">
           <p className="text-sm font-semibold uppercase tracking-[0.14em] text-brand">{L("Tanlov komissiyasi uchun halollik tizimi", "Система честности для конкурсных комиссий")}</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight md:text-5xl">{L("Jimgina o‘zgartirib bo‘lmaydigan ball", "Балл, который нельзя тихо поменять")}</h1>
+          <h1 className="mt-3 text-4xl font-bold tracking-tight md:text-6xl">{slogan.title}</h1>
+          <p className="mt-3 text-xl font-medium text-brand md:text-2xl">{slogan.sub}</p>
           <p className="mx-auto mt-4 max-w-2xl text-lg text-muted-foreground">{L(
             "ARGOS vakansiya va testni avtomatlashtirdi, AssessPro odamni tekshiradi. Suhbat va komissiya qarori esa hamon “qora quti”. HALOL KADRLAR aynan shu bosqichni yopadi: biz tartibni tekshiramiz.",
             "ARGOS автоматизировал вакансии и тест, AssessPro проверяет человека. А интервью и решение комиссии всё ещё «чёрный ящик». HALOL KADRLAR закрывает именно этот этап: мы проверяем процедуру.",
