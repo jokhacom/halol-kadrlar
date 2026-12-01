@@ -22,14 +22,15 @@ export default function AssessmentsListPage() {
         actions={<Link href="/baho"><Button><PlayCircle className="h-4 w-4" />{L("Baholashdan o‘tish", "Пройти оценку")}</Button></Link>} />
       <Card>
         <Table>
-          <thead><tr><Th>{L("Nomzod", "Кандидат")}</Th><Th className="text-right">{L("Xavf", "Риск")}</Th><Th>{L("Asosiy sabab", "Главная причина")}</Th><Th>{L("Sana", "Дата")}</Th></tr></thead>
+          <thead><tr><Th>{L("Nomzod", "Кандидат")}</Th><Th className="text-right">{L("Xavf", "Риск")}</Th><Th className="text-right">{L("Ishonchlilik", "Достоверность")}</Th><Th>{L("Asosiy sabab", "Главная причина")}</Th><Th>{L("Sana", "Дата")}</Th></tr></thead>
           <tbody>
             {rows.map(({ a, r }) => {
-              const top = r.findings.find((f) => f.points > 0);
+              const top = r.cross?.[0] ?? r.findings.find((f) => f.points > 0);
               return (
                 <tr key={a.id} onClick={() => navigate(`/baho?id=${a.id}`)} className="cursor-pointer hover:bg-muted/40">
                   <Td className="font-medium">{a.name}{a.demo && <Badge variant="neutral" className="ml-2">{L("namuna", "пример")}</Badge>}</Td>
                   <Td className="text-right"><span className="text-xl font-bold tabular-nums" style={{ color: LEVEL_COLOR[r.level] }}>{r.score}%</span></Td>
+                  <Td className="text-right">{r.method ? <span className="font-semibold tabular-nums" style={{ color: r.method.validityLevel === "ok" ? LEVEL_COLOR.past : r.method.validityLevel === "doubt" ? LEVEL_COLOR.yuqori : LEVEL_COLOR.kritik }}>{r.method.validity}%</span> : <span className="text-muted-foreground">—</span>}</Td>
                   <Td className="max-w-[420px] text-sm">{top ? <><b>+{top.points}</b> {lang === "ru" ? top.label.ru : top.label.uz}{top.quote && <span className="block truncate text-xs italic text-muted-foreground">«{top.quote}»</span>}</> : <span className="text-muted-foreground">{L("Xavf belgilari yo‘q", "Признаков риска нет")}</span>}</Td>
                   <Td className="font-mono text-xs text-muted-foreground">{fmtDateTime(a.createdAt)}</Td>
                 </tr>

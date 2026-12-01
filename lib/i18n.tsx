@@ -74,7 +74,7 @@ const RU: Record<string, string> = {
   "Tekshiruv ishini ochish, baholash tarixi va izohlarni mustaqil tahlil qilish.": "Открыть дело проверки, независимо проанализировать историю оценок и комментарии.",
   "Zudlik bilan mustaqil tekshiruv. Natijalarni e'lon qilishni tekshiruv yakunigacha to‘xtatib turish tavsiya etiladi (faqat inson qarori bilan).": "Срочная независимая проверка. Рекомендуется приостановить объявление результатов до её завершения (только решением человека).",
   "tekshiruv ochish": "открыть проверку", "Tekshiruv ishi ochildi": "Дело проверки открыто",
-  "Nomzodlar bahosi": "Оценки кандидатов", "Asosiy": "Главное", "Yana (kengaytirilgan prototip)": "Ещё (расширенный прототип)",
+  "Nomzodlar bahosi": "Оценки кандидатов", "Metodikalar konstruktori": "Конструктор методик", "Muhrlangan tanlov": "Запечатанный конкурс", "Test moduli: signal, verdikt emas": "Тест-модуль: сигнал, не вердикт", "Test konstruktori": "Конструктор теста", Modul: "Модуль", "Kod olish va test": "Получить код и пройти тест", "Mustaqil kuzatuvchi": "Независимый наблюдатель", "Asosiy": "Главное", "Yana (kengaytirilgan prototip)": "Ещё (расширенный прототип)",
   "Nazorat": "Контроль", "Shaffoflik": "Прозрачность", "Tizim": "Система", "Halollik bahosidan o‘tish": "Пройти оценку",
   "Amaliy topshiriq": "Практическое задание", Suhbat: "Собеседование", "Manfaatlar to‘qnashuvini e'lon qilish": "Заявить о конфликте интересов",
 };

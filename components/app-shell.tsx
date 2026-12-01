@@ -2,6 +2,7 @@
 import {
   Activity, BarChart3, ClipboardCheck, FileSearch, FileText, Gauge, History, Languages, LogOut, Menu, Moon,
   Settings, ShieldAlert, Sun, UserRound, Users, Wand2, X, Briefcase, Lock, Server, FlaskConical,
+  BellRing, Wrench,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DEMO_NOTICE } from "@/lib/data";
@@ -14,7 +15,10 @@ import { useTheme } from "./providers";
 import { Button, Card } from "./ui/primitives";
 
 export const NAV: { href: string; label: string; icon: typeof Gauge; perm: Permission; group: string }[] = [
-  { href: "/baholar", label: "Nomzodlar bahosi", icon: ClipboardCheck, perm: "assessments:view", group: "Asosiy" },
+  { href: "/tanlov", label: "Muhrlangan tanlov", icon: Lock, perm: "sealed:view", group: "Asosiy" },
+  { href: "/kuzatuv", label: "Mustaqil kuzatuvchi", icon: BellRing, perm: "observer:view", group: "Asosiy" },
+  { href: "/baholar", label: "Test moduli: signal, verdikt emas", icon: ClipboardCheck, perm: "assessments:view", group: "Modul" },
+  { href: "/konstruktor", label: "Test konstruktori", icon: Wrench, perm: "methods:manage", group: "Modul" },
   { href: "/mening-arizalarim", label: "Mening arizalarim", icon: UserRound, perm: "own_application:view", group: "Tanlovlar" },
   { href: "/baholash", label: "Baholash", icon: ClipboardCheck, perm: "evaluate", group: "Tanlovlar" },
   { href: "/dashboard", label: "Dashboard", icon: Gauge, perm: "dashboard:view", group: "Tanlovlar" },
@@ -142,7 +146,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <nav className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-5">
       <Link href="/" className="px-2"><Logo light /></Link>
       {store.role === "candidate" && (
-        <Link href="/baho" className="rounded-lg bg-brand px-3 py-2 text-center text-sm font-medium text-white hover:bg-brand/90">{t("Halollik bahosidan o‘tish")}</Link>
+        <Link href="/tanlov?s=2" className="rounded-lg bg-brand px-3 py-2 text-center text-sm font-medium text-white hover:bg-brand/90">{t("Kod olish va test")}</Link>
       )}
       {groups.filter((g) => g === "Asosiy").map((g) => renderGroup(g))}
       {groups.some((g) => g !== "Asosiy") && (

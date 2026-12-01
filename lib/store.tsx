@@ -7,18 +7,25 @@ import { criteriaWeightedScore } from "./scoring";
 import { fnvHash } from "./rng";
 import { DEFAULT_TEST_TIME_LIMIT_SEC, scoreTest, TEST_QUESTIONS } from "./test-bank";
 import { DEMO_ASSESSMENTS, type AssessmentInput } from "./integrity";
+import { DEFAULT_METHODOLOGY, type Methodology } from "./methodology";
+import { demoContest, drawCommittee, isRecused, makeCode, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type SealedContest } from "./sealed";
 import type {
   AccessLog, AppealStatus, AuditEntry, COIDeclaration, Candidate, CaseStatus, Competition, InterviewCriterion,
   InvestigationCase, Role, Stage, User, Weights,
 } from "./types";
 
-const KEY = "hk-state-v4";
+const KEY = "hk-state-v6";
 const STATIC_PREVIEW = process.env.NEXT_PUBLIC_STATIC_PREVIEW === "1";
 export const DEMO_PASSWORD = "Demo2026!";
 
 export interface Template { id: string; name: string; weights: Weights; interviewCriteria: InterviewCriterion[] }
 export interface RetentionPolicy { personalDataDays: number; auditYears: number; accessLogDays: number }
 export interface Assessment { id: string; name: string; createdAt: string; input: AssessmentInput; demo?: boolean }
+/** Automatic notice to the independent observer (compliance / anti-corruption unit) about any human intervention. */
+export interface ObserverAlert { id: string; ts: string; auditSeq: number; action: AuditEntry["action"]; actorName: string; role: string; summary: string; reason?: string; blocked?: boolean; ackBy?: string; ackAt?: string }
+
+/** Audit actions that count as a human intervention in an automatic process: each one alerts the observer. */
+export const INTERVENTIONS: AuditEntry["action"][] = ["SCORE_MODIFIED", "RANKING_OVERRIDE", "CRITERIA_MODIFIED", "RULES_UPDATED", "TEMPLATE_UPDATED", "ROLE_CHANGED", "METHOD_SAVED", "METHOD_ACTIVATED", "METHOD_DELETED", "MANUAL_EDIT_BLOCKED", "DATA_ANONYMIZED", "APPEAL_SUBMITTED"];
 
 interface PersistState {
   data: DemoDataset;
@@ -29,6 +36,12 @@ interface PersistState {
   retention: RetentionPolicy;
   serverMode: boolean;
   assessments: Assessment[];
+  /** admin-built methodologies (the built-in one is always available) */
+  methodologies: Methodology[];
+  activeMethodologyId: string;
+  observerAlerts: ObserverAlert[];
+  /** the sealed competition (main flow) */
+  sealed: SealedContest;
 }
 
 function initialState(): PersistState {
@@ -44,6 +57,10 @@ function initialState(): PersistState {
     retention: { personalDataDays: 365, auditYears: 5, accessLogDays: 180 },
     serverMode: false,
     assessments: DEMO_ASSESSMENTS.map((d) => ({ id: d.id, name: d.name, createdAt: "2026-11-28T09:00:00.000Z", input: d.input, demo: true })),
+    methodologies: [],
+    activeMethodologyId: DEFAULT_METHODOLOGY.id,
+    observerAlerts: [],
+    sealed: demoContest(),
   };
 }
 
@@ -95,6 +112,22 @@ interface StoreApi extends PersistState {
   submitTest: (candidateId: string, answers: (number | null)[], tabSwitches: number, timedOut: boolean) => ActionResult & { score?: number };
   importCompetition: (draft: ImportDraft) => ActionResult & { id?: string };
   saveAssessment: (name: string, input: AssessmentInput) => ActionResult & { id?: string };
+  // Methodology constructor
+  allMethodologies: Methodology[];
+  activeMethodology: Methodology;
+  saveMethodology: (m: Methodology, reason: string) => ActionResult & { id?: string };
+  deleteMethodology: (id: string, reason: string) => ActionResult;
+  setActiveMethodology: (id: string, reason: string) => ActionResult;
+  ackAlert: (id: string) => ActionResult;
+  // Sealed competition
+  myEvaluatorId: string | null;
+  createSealed: (args: { titleRu: string; titleUz: string; questionIds: string[]; seed: string }) => ActionResult;
+  registerSealed: (args: { fullName: string; district: string; employer: string }) => ActionResult & { code?: string };
+  submitSealedTest: (code: string, correct: number, total: number, durationSec: number) => ActionResult & { score?: number };
+  sealInterview: (code: string, answers: number[]) => ActionResult & { hash?: string };
+  changeSeal: (code: string, answers: number[], reason: string) => ActionResult & { hash?: string };
+  revealSealed: () => ActionResult;
+  resetSealed: () => void;
 }
 
 /** A competition with results as exported from an external recruitment system (demo ARGOS format). */
@@ -174,7 +207,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const appendAudit = (s: PersistState, entries: RawAudit[]): PersistState => {
     const last = s.data.audit[s.data.audit.length - 1];
     const chained = chainAudit(entries, (last?.seq ?? 0) + 1, last?.hash ?? "GENESIS");
-    return { ...s, data: { ...s.data, audit: [...s.data.audit, ...chained] } };
+    // Every human intervention automatically notifies the independent observer. This cannot be switched off from the UI.
+    const alerts: ObserverAlert[] = chained
+      .filter((e) => INTERVENTIONS.includes(e.action) && !s.data.competitions.find((c) => c.id === e.competitionId)?.simulated)
+      .map((e) => ({ id: `AL-${e.seq}`, ts: e.ts, auditSeq: e.seq, action: e.action, actorName: e.actorName, role: e.role, summary: [e.field, e.oldValue && `${e.oldValue} → ${e.newValue}`, !e.oldValue && e.newValue].filter(Boolean).join(": "), reason: e.reason, blocked: e.action === "MANUAL_EDIT_BLOCKED" }));
+    return { ...s, observerAlerts: alerts.length ? [...alerts.reverse(), ...(s.observerAlerts ?? [])] : s.observerAlerts, data: { ...s.data, audit: [...s.data.audit, ...chained] } };
   };
   const actor = () => {
     const u = stateRef.current.data.users.find((x) => x.id === stateRef.current.sessionUserId);
@@ -294,6 +331,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!cand || !comp) return deny("Ma'lumot topilmadi.");
       if (!comp.simulated && !can(role, "settings:manage")) return deny();
       if (!Number.isFinite(value) || value < 0 || value > 100) return deny("Ball 0–100 oralig‘ida bo‘lishi kerak.");
+      if (!comp.simulated && field === "test" && cand.testMeta?.finishedAt) {
+        // Automatically scored test: nobody can change it by hand. The attempt itself is logged and sent to the observer.
+        const a = actor();
+        mutate((st) => appendAudit(st, [{ ...a, ts: now(), action: "MANUAL_EDIT_BLOCKED", competitionId: comp.id, candidateId, field: "Yozma test (avtomatik)", oldValue: String(cand.test), newValue: String(value), reason: reason ?? "" }]));
+        return deny("Test natijasi avtomatik hisoblangan va qo‘lda o‘zgartirilmaydi. Urinish jurnalga yozildi va mustaqil kuzatuvchiga yuborildi.");
+      }
       const old = cand[field];
       if (old === value) return { ok: true };
       if (comp.finalized && !(reason && reason.trim().length >= 10)) return deny("Yakunlangan natijani o‘zgartirish uchun asos ko‘rsating (kamida 10 belgi).");
@@ -623,6 +666,138 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ]));
       return { ok: true, id };
     },
+
+    allMethodologies: [DEFAULT_METHODOLOGY, ...state.methodologies],
+    activeMethodology: [DEFAULT_METHODOLOGY, ...state.methodologies].find((m) => m.id === state.activeMethodologyId) ?? DEFAULT_METHODOLOGY,
+
+    saveMethodology(m, reason) {
+      if (!can(role, "methods:manage")) return deny("Metodikani faqat administrator o‘zgartira oladi.");
+      if (m.builtIn) return deny("O‘rnatilgan metodikani o‘zgartirib bo‘lmaydi — nusxa oling.");
+      if (!m.title.ru.trim() && !m.title.uz.trim()) return deny("Nomini kiriting.");
+      if (m.items.length < 3) return deny("Kamida 3 ta savol kerak.");
+      if (reason.trim().length < 5) return deny("O‘zgartirish sababini yozing (kamida 5 belgi).");
+      const ids = new Set<string>();
+      for (const it of m.items) { if (ids.has(it.id)) return deny(`Takroriy savol ID: ${it.id}`); ids.add(it.id); }
+      const ts = now();
+      const exists = stateRef.current.methodologies.some((x) => x.id === m.id);
+      const id = exists ? m.id : `M-${Date.now().toString(36).toUpperCase()}`;
+      const saved = { ...m, id, builtIn: false, updatedAt: ts };
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, methodologies: exists ? st.methodologies.map((x) => (x.id === id ? saved : x)) : [...st.methodologies, saved] }, [
+        { ...a, ts, action: "METHOD_SAVED", field: m.title.ru || m.title.uz, newValue: `${m.items.length} savol, ${m.traits.length} shkala${st.activeMethodologyId === id ? " (FAOL)" : ""}`, reason },
+      ]));
+      return { ok: true, id };
+    },
+    deleteMethodology(id, reason) {
+      if (!can(role, "methods:manage")) return deny();
+      const m = stateRef.current.methodologies.find((x) => x.id === id);
+      if (!m) return deny("Metodika topilmadi.");
+      if (stateRef.current.activeMethodologyId === id) return deny("Faol metodikani o‘chirib bo‘lmaydi.");
+      if (reason.trim().length < 5) return deny("Sababini yozing.");
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, methodologies: st.methodologies.filter((x) => x.id !== id) }, [{ ...a, ts: now(), action: "METHOD_DELETED", field: m.title.ru, reason }]));
+      return { ok: true };
+    },
+    setActiveMethodology(id, reason) {
+      if (!can(role, "methods:manage")) return deny();
+      const all = [DEFAULT_METHODOLOGY, ...stateRef.current.methodologies];
+      const m = all.find((x) => x.id === id);
+      if (!m) return deny("Metodika topilmadi.");
+      if (reason.trim().length < 5) return deny("Sababini yozing.");
+      const old = all.find((x) => x.id === stateRef.current.activeMethodologyId);
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, activeMethodologyId: id }, [{ ...a, ts: now(), action: "METHOD_ACTIVATED", field: "Faol metodika", oldValue: old?.title.ru, newValue: m.title.ru, reason }]));
+      return { ok: true };
+    },
+    ackAlert(id) {
+      if (!can(role, "observer:ack")) return deny("Signalni faqat mustaqil kuzatuvchi (auditor) tasdiqlay oladi.");
+      const al = stateRef.current.observerAlerts.find((x) => x.id === id);
+      if (!al || al.ackAt) return { ok: true };
+      const a = actor();
+      const ts = now();
+      mutate((st) => appendAudit({ ...st, observerAlerts: st.observerAlerts.map((x) => (x.id === id ? { ...x, ackBy: a.actorName, ackAt: ts } : x)) }, [{ ...a, ts, action: "ALERT_ACKNOWLEDGED", field: id, newValue: al.action }]));
+      return { ok: true };
+    },
+
+    myEvaluatorId: user ? USER_EVALUATOR[user.id] ?? null : null,
+    createSealed({ titleRu, titleUz, questionIds, seed }) {
+      if (!can(role, "settings:manage")) return deny("Tanlovni faqat administrator e'lon qiladi.");
+      if (questionIds.length < 3) return deny("Kamida 3 ta savol tanlang.");
+      if (!seed.trim()) return deny("Qur'a kalitini kiriting.");
+      const ts = now();
+      const id = `HT-${Date.now().toString(36).toUpperCase()}`;
+      const committee = drawCommittee(POOL.map((e) => e.id), seed.trim(), 3, ["E01", "E02", "E03"]);
+      const contest: SealedContest = {
+        id, createdAt: ts, createdBy: user?.fullName ?? "admin", title: { ru: titleRu.trim() || titleUz, uz: titleUz.trim() || titleRu }, position: { ru: titleRu, uz: titleUz },
+        questions: QUESTION_BANK.filter((q) => questionIds.includes(q.id)), pool: POOL.map((e) => e.id), committee, drawSeed: seed.trim(), candidates: [], seals: [], stage: "open", weights: { test: 40, interview: 60 },
+      };
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, sealed: contest }, [{ ...a, ts, action: "COMPETITION_CREATED", field: id, newValue: `${contest.title.ru}; komissiya qur'a bilan: ${committee.join(", ")}`, reason: `Qur'a kaliti: ${seed.trim()}` }]));
+      return { ok: true };
+    },
+    registerSealed({ fullName, district, employer }) {
+      const c = stateRef.current.sealed;
+      const name = fullName.trim().replace(/\s+/g, " ");
+      if (name.split(" ").length < 2 || name.length > 80) return deny("Ism va familiyani kiriting.");
+      if (c.stage === "revealed") return deny("Tanlov yakunlangan.");
+      const code = makeCode(`${c.id}:${name}:${Date.now()}`);
+      const ts = now();
+      const cand = { code, fullName: name, surname: name.split(" ")[1] ?? "", district: district.trim(), employer: employer.trim(), userId: user?.id, registeredAt: ts };
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, candidates: [...st.sealed.candidates, cand] } }, [{ ...a, ...(a.actorId === "anon" ? { actorName: code, role: "candidate" as const } : {}), ts, action: "APPLICATION_SUBMITTED", field: c.id, newValue: code }]));
+      return { ok: true, code };
+    },
+    submitSealedTest(code, correct, total, durationSec) {
+      const cand = stateRef.current.sealed.candidates.find((x) => x.code === code);
+      if (!cand) return deny("Kod topilmadi.");
+      if (cand.test) return deny("Test faqat bir marta topshiriladi.");
+      const score = Math.round((100 * correct) / Math.max(1, total));
+      const ts = now();
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, candidates: st.sealed.candidates.map((x) => (x.code === code ? { ...x, test: { score, correct, total, durationSec, at: ts } } : x)) } }, [{ ...a, ...(a.actorId === "anon" ? { actorName: code, role: "candidate" as const } : {}), ts, action: "TEST_SUBMITTED", field: code, newValue: String(score), reason: `${correct}/${total}, ${durationSec} s (avtomatik)` }]));
+      return { ok: true, score };
+    },
+    sealInterview(code, answers) {
+      const c = stateRef.current.sealed;
+      const eid = user ? USER_EVALUATOR[user.id] : undefined;
+      if (!eid || !c.committee.includes(eid)) return deny("Siz ushbu tanlov komissiyasiga qur'a bilan tushmagansiz.");
+      if (c.stage === "revealed") return deny("Natijalar e'lon qilingan.");
+      if (isRecused(c, code, eid)) return deny("Tizim sizni bu kod bo‘yicha manfaatlar to‘qnashuvi sababli chetlatdi.");
+      if (answers.length !== c.questions.length || answers.some((x) => !Number.isInteger(x) || x < 1 || x > 5)) return deny("Har bir savolga 1–5 ball qo‘ying.");
+      if (c.seals.some((s) => s.code === code && s.evaluatorId === eid)) return deny("Ball allaqachon muhrlangan. O‘zgartirish faqat sabab bilan.");
+      const prev = c.seals[c.seals.length - 1]?.hash ?? "GENESIS";
+      const seal = makeSeal({ id: `S-${c.seals.length + 1}`, code, evaluatorId: eid, answers, ts: now(), version: 1, prevHash: prev });
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, seals: [...st.sealed.seals, seal] } }, [{ ...a, ts: seal.ts, action: "EVALUATION_SUBMITTED", field: `Suhbat ${code} (muhrlandi)`, newValue: `${answers.join("/")} · ${seal.hash.slice(0, 12)}` }]));
+      return { ok: true, hash: seal.hash };
+    },
+    changeSeal(code, answers, reason) {
+      const c = stateRef.current.sealed;
+      const eid = user ? USER_EVALUATOR[user.id] : undefined;
+      if (!eid || !c.committee.includes(eid)) return deny();
+      if (reason.trim().length < 10) return deny("Muhrlangan ballni o‘zgartirish uchun kamida 10 belgidan iborat sabab yozing.");
+      const old = [...c.seals].reverse().find((s) => s.code === code && s.evaluatorId === eid);
+      if (!old) return deny("Avval ballni muhrlang.");
+      if (answers.join() === old.answers.join()) return deny("Ball o‘zgarmadi.");
+      const prev = c.seals[c.seals.length - 1].hash;
+      const sum = (x: number[]) => x.reduce((p, q) => p + q, 0);
+      const toPct = (x: number[]) => Math.round((sum(x) / (x.length * 5)) * 100);
+      const seal = makeSeal({ id: `S-${c.seals.length + 1}`, code, evaluatorId: eid, answers, ts: now(), version: old.version + 1, prevHash: prev, change: { reason: reason.trim(), prevSealId: old.id, from: toPct(old.answers), to: toPct(answers) } });
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, seals: [...st.sealed.seals, seal] } }, [{ ...a, ts: seal.ts, action: "SCORE_MODIFIED", field: `Suhbat ${code} (muhrdan keyin)`, oldValue: `${toPct(old.answers)}`, newValue: `${toPct(answers)}`, reason: reason.trim(), afterFinalization: c.stage === "revealed" }]));
+      return { ok: true, hash: seal.hash };
+    },
+    revealSealed() {
+      if (!can(role, "settings:manage")) return deny("Ismlarni faqat administrator ochadi.");
+      const c = stateRef.current.sealed;
+      const missing = c.candidates.filter((cand) => c.committee.filter((e) => !isRecused(c, cand.code, e)).some((e) => !c.seals.some((s) => s.code === cand.code && s.evaluatorId === e)));
+      if (missing.length) return deny(`Hali muhrlanmagan baholar bor: ${missing.map((m) => m.code).join(", ")}`);
+      const ts = now();
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, stage: "revealed", revealedAt: ts } }, [{ ...a, ts, action: "EVALUATIONS_FINALIZED", field: c.id, newValue: "Ismlar ochildi", reason: `Zanjir izi: ${c.seals[c.seals.length - 1]?.hash.slice(0, 16) ?? "—"}` }]));
+      return { ok: true };
+    },
+    resetSealed() { mutate((st) => ({ ...st, sealed: demoContest() })); },
 
     importCompetition(draft) {
       if (!can(role, "cases:manage") && !can(role, "settings:manage")) return deny();

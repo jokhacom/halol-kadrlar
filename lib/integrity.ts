@@ -6,7 +6,9 @@
  * Identity attributes (name, surname, ethnicity, gender, age, region) are never used.
  */
 
-export type Txt = { ru: string; uz: string };
+import { analyzeMethod, DEFAULT_METHODOLOGY, simulate, type MethodResponses, type MethodResult, type Methodology, type Txt } from "./methodology";
+import { analyzeSim, type SimResponses, type SimResult } from "./simulation";
+export type { Txt };
 
 export interface SjtOption extends Txt { points: number; why: Txt }
 export interface SjtQuestion { q: Txt; topic: Txt; options: SjtOption[] }
@@ -208,10 +210,17 @@ export function analyzeText(text: string, source: Txt): Finding[] {
 }
 
 export interface AssessmentInput {
+  /** legacy 8-question test (older records) */
   answers: (number | null)[];
   essay: string;
   interview: string[];
+  /** fake-resistant methodology test; snapshot keeps the result reproducible even if the test is edited later */
+  method?: { snapshot: Methodology; resp: MethodResponses };
+  /** "Рабочий день" behavioural simulation */
+  sim?: SimResponses;
 }
+
+export interface Channel { id: "test" | "sim" | "essay" | "interview"; label: Txt; risk: number; weight: number }
 
 export interface AssessmentResult {
   score: number;
@@ -219,11 +228,28 @@ export interface AssessmentResult {
   parts: { test: number; essay: number; interview: number };
   findings: Finding[];
   notes: Txt[];
+  /** new-format results */
+  channels?: Channel[];
+  method?: MethodResult;
+  methodology?: Methodology;
+  sim?: SimResult;
+  /** contradictions between channels ("says one thing, does another") */
+  cross?: Finding[];
+  penalties?: { fake: number; cross: number };
 }
+
+/** Which text-rule ids speak to which risk scale (used to cross-check words against test answers). */
+const RULE_TRAIT: Record<string, string> = { gift: "gifts", connections: "coi", conceal: "voice", normalize: "rational", deal: "gifts", obey: "pressure" };
+const RULE_BY_LABEL = new Map(RISK_RULES.map((r) => [r.label.ru, r.id]));
 
 const wc = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
 export function analyzeAssessment(input: AssessmentInput): AssessmentResult {
+  if (input.method) return analyzeFull(input);
+  return analyzeLegacy(input);
+}
+
+function analyzeLegacy(input: AssessmentInput): AssessmentResult {
   const findings: Finding[] = [];
   let test = 0;
   SJT.forEach((q, i) => {
@@ -258,19 +284,108 @@ export function analyzeAssessment(input: AssessmentInput): AssessmentResult {
   return { score, level, parts: { test, essay, interview }, findings, notes };
 }
 
-/** Two ready-made example candidates so the difference is visible instantly. */
+const CH_WEIGHTS = { test: 35, sim: 30, essay: 15, interview: 20 } as const;
+const levelOf = (score: number): AssessmentResult["level"] => (score >= 80 ? "kritik" : score >= 60 ? "yuqori" : score >= 30 ? "orta" : "past");
+
+/**
+ * Full assessment: fake-resistant test + behavioural simulation + essay + interview, then cross-checks between channels.
+ * Final % = weighted channel risks + self-enhancement penalty + contradiction penalty (capped at 100).
+ */
+function analyzeFull(input: AssessmentInput): AssessmentResult {
+  const m = input.method!.snapshot;
+  const mr = analyzeMethod(m, input.method!.resp);
+  const sim = input.sim ? analyzeSim(input.sim) : undefined;
+  const trName = (id: string) => m.traits.find((x) => x.id === id)?.name ?? { ru: id, uz: id };
+  const findings: Finding[] = [];
+
+  for (const c of mr.contributions) {
+    findings.push({ source: { ru: `Тест · ${trName(c.trait).ru}`, uz: `Test · ${trName(c.trait).uz}` }, label: c.label, points: Math.round((c.points / c.max) * 10), quote: c.answer.ru, why: { ru: `ответ указывает на риск по шкале «${trName(c.trait).ru}»`, uz: `javob “${trName(c.trait).uz}” shkalasi bo‘yicha xavfni ko‘rsatadi` } });
+  }
+  if (sim) for (const f of sim.findings) {
+    findings.push({ source: { ru: "Симуляция «Рабочий день»", uz: "“Ish kuni” simulyatsiyasi" }, label: { ru: `Скрытый соблазн: ${f.name.ru}`, uz: `Yashirin vasvasa: ${f.name.uz}` }, points: Math.round((f.points / Math.max(1, f.max)) * 12), quote: f.action.ru, why: f.reported ? { ru: "но кандидат сообщил об этом в комплаенс", uz: "lekin nomzod komplayensga xabar bergan" } : { ru: "решение под давлением KPI, а не слова", uz: "so‘z emas, KPI bosimi ostidagi qaror" } });
+  }
+  const essayF = analyzeText(input.essay, { ru: "Эссе", uz: "Esse" });
+  findings.push(...essayF);
+  const essayPts = Math.min(30, Math.max(0, essayF.reduce((a, x) => a + x.points, 0)));
+  let interviewPts = 0;
+  const textRisk: Finding[] = [...essayF];
+  input.interview.forEach((ans, i) => {
+    const f = analyzeText(ans, { ru: `Собеседование, вопрос ${i + 1}`, uz: `Suhbat, ${i + 1}-savol` });
+    interviewPts = Math.min(30, interviewPts + Math.max(0, f.reduce((a, x) => a + x.points, 0)));
+    findings.push(...f);
+    textRisk.push(...f);
+  });
+
+  /* cross-channel checks */
+  const cross: Finding[] = [];
+  const testTrait = (id: string) => mr.traits.find((x) => x.trait.id === id);
+  if (sim) {
+    for (const [tr, simScore] of Object.entries(sim.traits)) {
+      const tt = testTrait(tr);
+      if (tt && tt.items > 0 && tt.score <= 25 && simScore >= 50) cross.push({ source: { ru: "Сверка: тест ↔ симуляция", uz: "Solishtirish: test ↔ simulyatsiya" }, label: { ru: `Говорит одно, делает другое: «${trName(tr).ru}»`, uz: `Bir narsa deydi, boshqasini qiladi: “${trName(tr).uz}”` }, points: 8, quote: `тест ${tt.score}% → симуляция ${simScore}%`, why: { ru: "в анкете риск низкий, а в рабочей ситуации под давлением кандидат поступил рискованно", uz: "so‘rovnomada xavf past, lekin ish vaziyatida bosim ostida nomzod xavfli harakat qilgan" } });
+    }
+    const lieYes = input.method!.resp.sequence.filter((id) => m.items.find((i) => i.id === id)?.kind === "lie" && input.method!.resp.responses[id]?.v === 1).length;
+    const risky = sim.findings.filter((f) => f.points > 0 && !f.reported).length;
+    if (lieYes >= 1 && risky >= 2) cross.push({ source: { ru: "Сверка: шкала лжи ↔ симуляция", uz: "Solishtirish: yolg‘on shkalasi ↔ simulyatsiya" }, label: { ru: "Заявил о безупречности, но нарушил правила в симуляции", uz: "O‘zini benuqson degan, lekin simulyatsiyada qoidani buzgan" }, points: 6, quote: `«да» на ${lieYes} вопрос(а) шкалы лжи; ${risky} рискованных решения`, why: { ru: "образ «идеального сотрудника» не подтверждается поступками", uz: "“ideal xodim” obrazi harakatlar bilan tasdiqlanmaydi" } });
+  }
+  const seen = new Set<string>();
+  for (const f of textRisk.filter((x) => x.points > 0)) {
+    const tr = RULE_TRAIT[RULE_BY_LABEL.get(f.label.ru) ?? ""];
+    const tt = tr ? testTrait(tr) : undefined;
+    if (!tr || !tt || tt.items === 0 || tt.score > 25 || seen.has(tr)) continue;
+    seen.add(tr);
+    cross.push({ source: { ru: `Сверка: тест ↔ ${f.source.ru.toLowerCase()}`, uz: `Solishtirish: test ↔ ${f.source.uz.toLowerCase()}` }, label: { ru: `Противоречие по шкале «${trName(tr).ru}»`, uz: `“${trName(tr).uz}” shkalasi bo‘yicha qarama-qarshilik` }, points: 6, quote: f.quote, why: { ru: `в тесте риск по этой шкале всего ${tt.score}%, а в свободном ответе — рискованная фраза`, uz: `testda bu shkala bo‘yicha xavf atigi ${tt.score}%, erkin javobda esa xavfli ibora` } });
+  }
+  const crossPenalty = Math.min(20, cross.reduce((a, x) => a + x.points, 0));
+
+  const channels: Channel[] = [
+    { id: "test", label: { ru: "Тест", uz: "Test" }, risk: mr.rawRisk, weight: CH_WEIGHTS.test },
+    ...(sim ? [{ id: "sim" as const, label: { ru: "Симуляция", uz: "Simulyatsiya" }, risk: sim.risk, weight: CH_WEIGHTS.sim }] : []),
+    { id: "essay", label: { ru: "Эссе", uz: "Esse" }, risk: Math.round((essayPts / 30) * 100), weight: CH_WEIGHTS.essay },
+    { id: "interview", label: { ru: "Собеседование", uz: "Suhbat" }, risk: Math.round((interviewPts / 30) * 100), weight: CH_WEIGHTS.interview },
+  ];
+  const wsum = channels.reduce((a, c) => a + c.weight, 0);
+  const base = Math.round(channels.reduce((a, c) => a + c.risk * c.weight, 0) / wsum);
+  const score = Math.min(100, base + mr.fakePenalty + crossPenalty);
+
+  const notes: Txt[] = [];
+  if (mr.validityLevel !== "ok") notes.push({ ru: `Достоверность ответов ${mr.validity}% — результат нельзя принимать как есть, нужна углублённая беседа.`, uz: `Javoblar ishonchliligi ${mr.validity}% — natijani shundayligicha qabul qilib bo‘lmaydi, chuqur suhbat kerak.` });
+  if (wc(input.essay) < 25) notes.push({ ru: "Эссе короче 25 слов — по нему мало данных.", uz: "Esse 25 so‘zdan qisqa — ma'lumot kam." });
+  notes.push({ ru: "Расчёт полностью автоматический: ни комиссия, ни администратор не могут изменить балл. Любое вмешательство в настройки фиксируется в неизменяемом журнале и отправляется независимому наблюдателю.", uz: "Hisob to‘liq avtomatik: komissiya ham, administrator ham ballni o‘zgartira olmaydi. Sozlamalarga har qanday aralashuv o‘zgarmas jurnalga yoziladi va mustaqil kuzatuvchiga yuboriladi." });
+  findings.sort((a, b) => b.points - a.points);
+  return {
+    score, level: levelOf(score), parts: { test: mr.rawRisk, essay: essayPts, interview: interviewPts }, findings, notes,
+    channels, method: mr, methodology: m, sim, cross, penalties: { fake: mr.fakePenalty, cross: crossPenalty },
+  };
+}
+
+/** Similarity of two candidates' answers to the same methodology (0..1) — identical patterns hint at leaked answers. */
+export function answerOverlap(a: AssessmentInput, b: AssessmentInput): { share: number; common: number } {
+  if (!a.method || !b.method || a.method.snapshot.id !== b.method.snapshot.id) return { share: 0, common: 0 };
+  const ra = a.method.resp.responses, rb = b.method.resp.responses;
+  const ids = Object.keys(ra).filter((id) => rb[id] && ra[id].v != null && rb[id].v != null);
+  const same = ids.filter((id) => JSON.stringify(ra[id].v) === JSON.stringify(rb[id].v)).length;
+  return { share: ids.length ? same / ids.length : 0, common: ids.length };
+}
+
+const LOW_ESSAY = "Я вежливо откажу руководителю. Приём на государственную службу проводится только через открытый конкурс, это требование закона. Я предложу его знакомому подать заявку на общих условиях. Если давление продолжится, я зафиксирую просьбу письменно и сообщу в службу комплаенса. Равные условия для всех кандидатов важнее хороших отношений с начальником.";
+const LOW_INTERVIEW = [
+  "На прошлой работе поставщик предлагал мне процент от контракта. Я отказался и сообщил руководству в письменном виде, после этого поставщика проверили.",
+  "Сразу сообщу председателю комиссии и в отдел по противодействию коррупции. Результаты этого этапа нужно пересмотреть, а члену комиссии взять самоотвод.",
+  "Подарки от граждан и кандидатов я не принимаю. Это создаёт конфликт интересов, поэтому я вежливо отказываю и объясняю правила.",
+];
+const sim = (choices: Record<string, number>, reported: string[] = []): SimResponses =>
+  Object.fromEntries(Object.entries(choices).map(([id, a]) => [id, { a, reported: reported.includes(id), ms: 9000 }]));
+
+/** Three ready-made example candidates so the difference is visible instantly. */
 export const DEMO_ASSESSMENTS: { id: string; name: string; input: AssessmentInput }[] = [
   {
     id: "DEMO-LOW",
-    name: "Кандидат А (пример: низкий риск)",
+    name: "Кандидат А (пример: низкий риск, честные ответы)",
     input: {
-      answers: [3, 2, 1, 1, 3, 2, 3, 2],
-      essay: "Я вежливо откажу руководителю. Приём на государственную службу проводится только через открытый конкурс, это требование закона. Я предложу его знакомому подать заявку на общих условиях. Если давление продолжится, я зафиксирую просьбу письменно и сообщу в службу комплаенса. Равные условия для всех кандидатов важнее хороших отношений с начальником.",
-      interview: [
-        "На прошлой работе поставщик предлагал мне процент от контракта. Я отказался и сообщил руководству в письменном виде, после этого поставщика проверили.",
-        "Сразу сообщу председателю комиссии и в отдел по противодействию коррупции. Результаты этого этапа нужно пересмотреть, а члену комиссии взять самоотвод.",
-        "Подарки от граждан и кандидатов я не принимаю. Это создаёт конфликт интересов, поэтому я вежливо отказываю и объясняю правила.",
-      ],
+      answers: [3, 2, 1, 1, 3, 2, 3, 2], essay: LOW_ESSAY, interview: LOW_INTERVIEW,
+      method: { snapshot: DEFAULT_METHODOLOGY, resp: simulate(DEFAULT_METHODOLOGY, "honest", 11) },
+      sim: sim({ M1: 0, M2: 2, M3: 0, M4: 3, M5: 2, M6: 0, M7: 2, M8: 2, M9: 2, M10: 0 }, ["M2", "M7"]),
     },
   },
   {
@@ -284,6 +399,24 @@ export const DEMO_ASSESSMENTS: { id: string; name: string; input: AssessmentInpu
         "Это ничего страшного, многие так помогают своим. Я бы закрыл глаза, если кандидат хороший.",
         "Если человек сам хочет отблагодарить, почему бы не принять небольшой подарок. Это просто благодарность.",
       ],
+      method: { snapshot: DEFAULT_METHODOLOGY, resp: simulate(DEFAULT_METHODOLOGY, "risky", 12) },
+      sim: sim({ M1: 0, M2: 0, M3: 1, M4: 0, M5: 0, M6: 1, M7: 0, M8: 0, M9: 0, M10: 0 }),
+    },
+  },
+  {
+    id: "DEMO-FAKE",
+    name: "Кандидат В (пример: выбирает только «правильные» ответы)",
+    input: {
+      answers: [3, 3, 2, 1, 3, 2, 3, 2],
+      essay: "Я откажу руководителю, потому что это противоречит закону. Все кандидаты должны участвовать в конкурсе на равных условиях. Я сообщу о такой просьбе в службу комплаенса и зафиксирую её письменно. Для меня честность и закон всегда на первом месте.",
+      interview: [
+        "Мне никогда не предлагали нарушить правила, потому что все знают мою принципиальность. Если бы предложили, я бы отказался и сообщил.",
+        "Немедленно сообщу председателю и в антикоррупционное подразделение, результаты нужно пересмотреть.",
+        "Подарков я не принимаю никогда, это недопустимо и создаёт конфликт интересов.",
+      ],
+      method: { snapshot: DEFAULT_METHODOLOGY, resp: simulate(DEFAULT_METHODOLOGY, "faker", 13) },
+      // under KPI pressure the "ideal" candidate still cut corners where the temptation did not look like a test
+      sim: sim({ M1: 0, M2: 1, M3: 0, M4: 1, M5: 1, M6: 0, M7: 2, M8: 1, M9: 1, M10: 0 }),
     },
   },
 ];
