@@ -42,3 +42,13 @@ Demo accounts (password `Demo2026!`): `auditor`, `komissiya`, `nomzod`, `admin`.
 
 ### Principles
 Risk scores are never proof of corruption; the system never accuses, rejects or disqualifies anyone automatically. Conflicts of interest are detected only from declarations or authorized registries, never inferred from surnames, ethnicity or appearance. No machine-learning model is claimed.
+
+## Общая база (Supabase) — тестирование с разных устройств
+
+Если в Vercel подключена интеграция **Supabase** (Vercel → проект → Storage / Integrations → Supabase), сайт сам находит переменную `POSTGRES_URL`, при первом открытии создаёт таблицу `hk_state` и хранит все данные там. Тогда админ, комиссия и кандидаты видят одно и то же с любых устройств (обновление каждые ~4 секунды). В шапке горит «Общая база».
+
+Без этих переменных сайт работает как раньше: данные только в браузере («Только этот браузер»).
+
+Запасной вариант без интеграции: `SUPABASE_URL` + `SUPABASE_SECRET_KEY` (или `SUPABASE_SERVICE_ROLE_KEY`) и один раз выполнить SQL из `lib/server/shared-state.ts`.
+
+Собеседование: член комиссии (шаг 3) выбирает дату и время, система создаёт комнату Jitsi Meet (можно вставить свою ссылку Zoom/Meet). Кандидат видит приглашение и кнопку «Войти во встречу» в своём кабинете (шаг 2). Администратор на шаге 1 видит все заявки и может отправить приглашение по SMS или e-mail со своего устройства (готовый текст).

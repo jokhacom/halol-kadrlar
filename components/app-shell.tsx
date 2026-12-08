@@ -157,10 +157,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
       <div className="mt-auto rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-blue-100/80">
         <div className="flex items-center gap-2 font-medium text-white">
-          {store.serverMode ? <Server className="h-3.5 w-3.5 text-teal-300" /> : <FlaskConical className="h-3.5 w-3.5 text-amber-300" />}
-          {t(store.serverMode ? "Server rejimi" : "Demo rejim")}
+          {store.sync === "shared" || store.serverMode ? <Server className="h-3.5 w-3.5 text-teal-300" /> : <FlaskConical className="h-3.5 w-3.5 text-amber-300" />}
+          {t(store.sync === "shared" ? "Umumiy baza" : store.serverMode ? "Server rejimi" : "Demo rejim")}
         </div>
-        <p className="mt-1 leading-relaxed">{t(store.serverMode ? "Autentifikatsiya server tomonida tekshirildi. Ma'lumotlar brauzerda saqlanadi." : "Ma'lumotlar faqat shu brauzerda saqlanadi.")}</p>
+        <p className="mt-1 leading-relaxed">{t(store.sync === "shared" ? "Ma'lumotlar Supabase bazasida saqlanadi va barcha qurilmalarda ko‘rinadi." : store.serverMode ? "Autentifikatsiya server tomonida tekshirildi. Ma'lumotlar brauzerda saqlanadi." : "Ma'lumotlar faqat shu brauzerda saqlanadi.")}</p>
       </div>
     </nav>
   );
@@ -184,6 +184,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button onClick={() => setMobileOpen(true)} className="rounded-lg p-2 hover:bg-muted lg:hidden" aria-label="Menyu"><Menu className="h-5 w-5" /></button>
             <div className="lg:hidden"><Logo compact /></div>
             <div className="ml-auto flex items-center gap-1">
+              <SyncBadge />
               <LangSwitcher />
               <ThemeToggle />
               <div className="mx-2 hidden h-6 w-px bg-border sm:block" />
@@ -231,3 +232,21 @@ export function PageHeader({ title, subtitle, icon: Icon, actions }: { title: st
 }
 
 export { FileText };
+
+/** Shows whether data is saved in the shared database (visible on every device) or only in this browser. */
+function SyncBadge() {
+  const { sync, syncError } = useStore();
+  const { lang } = useI18n();
+  const ru = lang === "ru";
+  if (sync === "connecting") return null;
+  const shared = sync === "shared" && !syncError;
+  const label = sync === "local" ? (ru ? "Только этот браузер" : "Faqat shu brauzer") : syncError ? (ru ? "База: ошибка" : "Baza: xato") : (ru ? "Общая база" : "Umumiy baza");
+  const title = syncError ?? (sync === "local"
+    ? (ru ? "Данные сохраняются только в этом браузере. Чтобы видеть их на других устройствах, подключите Supabase." : "Ma'lumotlar faqat shu brauzerda saqlanadi. Boshqa qurilmalarda ko‘rish uchun Supabase ulang.")
+    : (ru ? "Данные сохраняются в общей базе Supabase и видны на всех устройствах." : "Ma'lumotlar Supabase umumiy bazasida saqlanadi va barcha qurilmalarda ko‘rinadi."));
+  return (
+    <span title={title} className={cn("mr-1 hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium sm:flex", shared ? "bg-teal-50 text-teal-800 dark:bg-teal-500/10 dark:text-teal-200" : syncError ? "bg-red-50 text-red-800 dark:bg-red-500/10 dark:text-red-200" : "bg-muted text-muted-foreground")}>
+      <span className={cn("h-1.5 w-1.5 rounded-full", shared ? "bg-teal-500" : syncError ? "bg-red-500" : "bg-muted-foreground")} />{label}
+    </span>
+  );
+}

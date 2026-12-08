@@ -87,7 +87,7 @@ export default function LoginPage() {
                   <div><Label htmlFor="rp">{t("Parol")} <span className="text-xs font-normal text-muted-foreground">({t("kamida 6 belgi")})</span></Label><Input id="rp" type="password" autoComplete="new-password" value={password} maxLength={128} onChange={(e) => setPassword(e.target.value)} /></div>
                   {error && <p className="rounded-lg bg-red-50 p-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300" role="alert">{error}</p>}
                   <Button type="submit" className="w-full" disabled={busy || !fullName || !username || !password}><UserPlus className="h-4 w-4" />{t("Nomzod sifatida ro‘yxatdan o‘tish")}</Button>
-                  <p className="text-xs text-muted-foreground">{t("Demo hisob faqat shu brauzerda saqlanadi.")}</p>
+                  <p className="text-xs text-muted-foreground">{s.sync === "shared" ? t("Hisob umumiy bazada saqlanadi: istalgan qurilmadan kira olasiz.") : t("Demo hisob faqat shu brauzerda saqlanadi.")}</p>
                 </form>
               )}
               <button type="button" className="mt-3 text-sm font-medium text-brand hover:underline" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); setPassword(""); }}>

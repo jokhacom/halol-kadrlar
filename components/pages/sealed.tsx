@@ -1,10 +1,10 @@
 "use client";
-import { AlertTriangle, BadgeCheck, CheckCircle2, ClipboardCheck, Copy, Dices, EyeOff, Fingerprint, Gavel, KeyRound, Lock, Megaphone, ReceiptText, RotateCcw, Send, Timer, ShieldAlert, Unlock, UserRound, Users } from "lucide-react";
+import { AlertTriangle, BadgeCheck, CalendarClock, Mail, MessageSquare, Video, CheckCircle2, ClipboardCheck, Copy, Dices, EyeOff, Fingerprint, Gavel, KeyRound, Lock, Megaphone, ReceiptText, RotateCcw, Send, Timer, ShieldAlert, Unlock, UserRound, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useL, useTx } from "@/components/method-test";
 import { Badge, Button, Card, Input, Label, Table, Td, Textarea, Th, useToast } from "@/components/ui/primitives";
 import { useNavigate, useQuery } from "@/lib/nav";
-import { customQuestion, coiFlags, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, POOL, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type InterviewQ, type SealedContest } from "@/lib/sealed";
+import { customQuestion, coiFlags, inviteText, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, POOL, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type InterviewQ, type SealedCandidate, type SealedContest } from "@/lib/sealed";
 import { useSlogan } from "@/lib/i18n";
 import { DEMO_PASSWORD, useStore } from "@/lib/store";
 import { TEST_QUESTIONS } from "@/lib/test-bank";
@@ -121,6 +121,7 @@ function StepAnnounce({ c }: { c: SealedContest }) {
   const addQ = () => { if (!newQ.trim()) return; setCustom([...custom, customQuestion(newQ, custom.length + 1)]); setNewQ(""); };
   return (
     <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+      <ApplicantsCard c={c} />
       {published && (
         <Card className="flex flex-wrap items-center justify-between gap-3 border-teal-600/30 bg-teal-50 p-4 text-sm text-teal-900 dark:bg-teal-500/10 dark:text-teal-100 lg:col-span-2">
           <span>{L(`«${published}» tanlovi e'lon qilindi va endi joriy tanlov shu. Nomi sahifa tepasida (${c.id}), savollari pastda. Nomzodlar unga 2-qadamda (“Nomzod: kod va test”) ariza beradi.`, `Конкурс «${published}» объявлен и теперь он текущий. Его название вверху страницы (${c.id}), вопросы ниже. Кандидаты подают заявку на шаге 2 («Кандидат: код и тест»).`)}</span>
@@ -229,7 +230,7 @@ function StepCandidate({ c }: { c: SealedContest }) {
   const toast = useToast();
   const tx = useTx();
   const { me, remember } = useMyApplication(c);
-  const [form, setForm] = useState({ fullName: "", district: "", employer: "" });
+  const [form, setForm] = useState({ fullName: "", district: "", employer: "", contact: "" });
 
   if (!me) return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -241,6 +242,7 @@ function StepCandidate({ c }: { c: SealedContest }) {
           <div><Label>{L("Yashash tumani", "Район проживания")}</Label><Input value={form.district} onChange={(e) => setForm({ ...form, district: e.target.value })} placeholder="Chilonzor" /></div>
           <div><Label>{L("Oldingi ish joyi", "Прошлое место работы")}</Label><Input value={form.employer} onChange={(e) => setForm({ ...form, employer: e.target.value })} placeholder="TDTrU" /></div>
         </div>
+        <div><Label>{L("Telefon yoki e-mail (suhbatga taklif uchun)", "Телефон или e-mail (для приглашения на собеседование)")}</Label><Input value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} placeholder="+998 90 123 45 67" /></div>
         <Button onClick={() => { const r = s.registerSealed(form); if (!r.ok) return toast.show(r.error, "err"); remember(r.code!); }}><KeyRound className="h-4 w-4" />{L("Kod olish", "Получить код")}</Button>
       </Card>
       <Card className="space-y-2 p-5 text-sm text-muted-foreground">
@@ -269,6 +271,7 @@ function StepCandidate({ c }: { c: SealedContest }) {
       ) : (
         <TimedTest code={me.code} />
       )}
+      {me.test && <MyInterview cand={me} />}
       {toast.node}
     </div>
   );
@@ -387,7 +390,10 @@ function InterviewForm({ c, code, eid }: { c: SealedContest; code: string; eid: 
     <Card className="flex gap-3 p-5 text-sm"><ShieldAlert className="h-5 w-5 shrink-0 text-amber-600" /><div><p className="font-semibold">{L("Tizim sizni bu kod bo‘yicha chetlatdi", "Система отстранила вас от оценки этого кода")}</p><p className="text-muted-foreground">{L("Avtomatik tekshiruv manfaatlar to‘qnashuvini topdi. Sababini kuzatuvchi ko‘radi; nomzod ismi sizga ochilmaydi.", "Автоматическая проверка нашла конфликт интересов. Причину видит наблюдатель; имя кандидата вам не раскрывается.")}</p></div></Card>
   );
   const locked = !!sealed && !editing;
+  const cand = c.candidates.find((x) => x.code === code);
   return (
+    <div className="space-y-4">
+    {cand && <ScheduleInterview c={c} cand={cand} />}
     <Card className="space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-semibold">{L("Suhbat", "Интервью")}: <span className="font-mono">{code}</span></p>
@@ -421,6 +427,110 @@ function InterviewForm({ c, code, eid }: { c: SealedContest; code: string; eid: 
         </div>
       )}
       {toast.node}
+    </Card>
+    </div>
+  );
+}
+
+/* ───────── Online interview: time + meeting link ───────── */
+const toLocalInput = (iso?: string) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const whenText = (iso: string, ru: boolean) => new Date(iso).toLocaleString(ru ? "ru-RU" : "uz-UZ", { weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+/** Committee member / admin picks the interview time; the system creates the meeting room. */
+function ScheduleInterview({ c, cand }: { c: SealedContest; cand: SealedCandidate }) {
+  const s = useStore();
+  const L = useL();
+  const toast = useToast();
+  const ru = L("uz", "ru") === "ru";
+  const [at, setAt] = useState(toLocalInput(cand.interview?.at));
+  const [link, setLink] = useState("");
+  useEffect(() => { setAt(toLocalInput(cand.interview?.at)); }, [cand.code, cand.interview?.at]);
+  const iv = cand.interview;
+  return (
+    <Card className="space-y-3 p-5">
+      <p className="flex items-center gap-2 font-semibold"><CalendarClock className="h-4 w-4 text-brand" />{L("Onlayn suhbat vaqti", "Время онлайн-собеседования")}: <span className="font-mono">{cand.code}</span></p>
+      {iv ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-teal-50 px-3 py-2 text-sm text-teal-900 dark:bg-teal-500/10 dark:text-teal-100">
+          <span><b>{whenText(iv.at, ru)}</b> · {L("nomzod havolani o‘z kabinetida ko‘radi", "кандидат видит ссылку в своём кабинете")}{iv.sentAt ? ` · ${L("taklif yuborildi", "приглашение отправлено")} (${iv.sentVia})` : ""}</span>
+          <a href={iv.link} target="_blank" rel="noreferrer"><Button size="sm"><Video className="h-4 w-4" />{L("Uchrashuvga kirish", "Войти во встречу")}</Button></a>
+        </div>
+      ) : <p className="text-sm text-muted-foreground">{L("Vaqtni tanlang — tizim uchrashuv xonasini yaratadi va havola nomzod kabinetida chiqadi.", "Выберите время — система создаст комнату встречи, и ссылка появится в кабинете кандидата.")}</p>}
+      <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end">
+        <div><Label>{L("Sana va vaqt", "Дата и время")}</Label><Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></div>
+        <div><Label>{L("O‘z havolangiz (ixtiyoriy: Zoom, Google Meet)", "Своя ссылка (необязательно: Zoom, Google Meet)")}</Label><Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" /></div>
+        <Button disabled={!at} onClick={() => { const r = s.scheduleInterview(cand.code, new Date(at).toISOString(), link); toast.show(r.ok ? L("Vaqt belgilandi", "Время назначено") : r.error, r.ok ? "ok" : "err"); if (r.ok) setLink(""); }}><CalendarClock className="h-4 w-4" />{iv ? L("O‘zgartirish", "Изменить") : L("Belgilash", "Назначить")}</Button>
+      </div>
+      {toast.node}
+    </Card>
+  );
+}
+
+/** Candidate's own invitation: time and the meeting button. */
+function MyInterview({ cand }: { cand: SealedCandidate }) {
+  const L = useL();
+  const ru = L("uz", "ru") === "ru";
+  const [nowMs, setNow] = useState(() => Date.now());
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(id); }, []);
+  const iv = cand.interview;
+  if (!iv) return (
+    <Card className="flex gap-3 p-5 text-sm lg:col-start-2"><CalendarClock className="h-5 w-5 shrink-0 text-muted-foreground" /><div><p className="font-semibold">{L("Suhbat vaqti hali belgilanmagan", "Время собеседования ещё не назначено")}</p><p className="text-muted-foreground">{L("Komissiya vaqtni tanlagach, uchrashuv havolasi shu yerda chiqadi" + (cand.contact ? " va sizga yuboriladi." : "."), "Когда комиссия выберет время, ссылка на встречу появится здесь" + (cand.contact ? " и придёт вам." : "."))}</p></div></Card>
+  );
+  const start = new Date(iv.at).getTime();
+  const mins = Math.round((start - nowMs) / 60000);
+  const open = mins <= 15;
+  return (
+    <Card className="space-y-3 border-brand/40 p-5 lg:col-start-2">
+      <p className="flex items-center gap-2 font-semibold"><Video className="h-5 w-5 text-brand" />{L("Sizni suhbatga taklif qilishdi", "Вас пригласили на собеседование")}</p>
+      <p className="text-2xl font-bold">{whenText(iv.at, ru)}</p>
+      <p className="text-sm text-muted-foreground">{mins > 0 ? L(`Boshlanishiga ${mins >= 120 ? `${Math.round(mins / 60)} soat` : `${mins} daqiqa`} qoldi. Tugma 15 daqiqa oldin faollashadi.`, `До начала ${mins >= 120 ? `${Math.round(mins / 60)} ч` : `${mins} мин`}. Кнопка станет активной за 15 минут.`) : L("Suhbat vaqti keldi.", "Время собеседования наступило.")}</p>
+      {open ? <a href={iv.link} target="_blank" rel="noreferrer"><Button size="lg"><Video className="h-4 w-4" />{L("Uchrashuvga kirish", "Войти во встречу")}</Button></a> : <Button size="lg" disabled><Video className="h-4 w-4" />{L("Uchrashuvga kirish", "Войти во встречу")}</Button>}
+      <p className="text-xs text-muted-foreground">{L("Uchrashuv brauzerda ochiladi, dastur o‘rnatish shart emas. Kamera va mikrofonga ruxsat bering.", "Встреча откроется в браузере, ничего устанавливать не нужно. Разрешите доступ к камере и микрофону.")}</p>
+    </Card>
+  );
+}
+
+/** Admin (HR) view: every application in one list, interview times and sending the invitation. */
+function ApplicantsCard({ c }: { c: SealedContest }) {
+  const s = useStore();
+  const L = useL();
+  const ru = L("uz", "ru") === "ru";
+  if (s.role !== "admin") return null;
+  return (
+    <Card className="space-y-3 p-5 lg:col-span-2">
+      <p className="flex items-center gap-2 font-semibold"><Users className="h-4 w-4 text-brand" />{L(`Arizalar (${c.candidates.length})`, `Заявки (${c.candidates.length})`)}</p>
+      {c.candidates.length === 0 ? <p className="text-sm text-muted-foreground">{L("Hali ariza yo‘q.", "Заявок пока нет.")}</p> : (
+        <div className="overflow-x-auto">
+          <Table>
+            <thead><tr><Th>{L("Kod", "Код")}</Th><Th>{L("Nomzod", "Кандидат")}</Th><Th>{L("Aloqa", "Контакт")}</Th><Th>{L("Test", "Тест")}</Th><Th>{L("Suhbat", "Собеседование")}</Th><Th>{L("Taklif", "Приглашение")}</Th></tr></thead>
+            <tbody>{c.candidates.map((x) => {
+              const iv = x.interview;
+              const text = inviteText(c, x, ru ? "ru" : "uz");
+              const isMail = !!x.contact && x.contact.includes("@");
+              const href = !x.contact || !iv ? null : isMail
+                ? `mailto:${encodeURIComponent(x.contact)}?subject=${encodeURIComponent("HALOL KADRLAR")}&body=${encodeURIComponent(text)}`
+                : `sms:${x.contact.replace(/[^0-9+]/g, "")}?body=${encodeURIComponent(text)}`;
+              return (
+                <tr key={x.code}>
+                  <Td className="font-mono text-xs">{x.code}</Td>
+                  <Td>{x.fullName}</Td>
+                  <Td className="text-xs">{x.contact ?? "—"}</Td>
+                  <Td>{x.test ? x.test.score : <span className="text-muted-foreground">—</span>}</Td>
+                  <Td className="text-xs">{iv ? whenText(iv.at, ru) : <span className="text-muted-foreground">{L("belgilanmagan", "не назначено")}</span>}</Td>
+                  <Td>{href ? (
+                    <a href={href} onClick={() => s.markInviteSent(x.code, isMail ? "e-mail" : "SMS")}><Button size="sm" variant={iv?.sentAt ? "outline" : "default"}>{isMail ? <Mail className="h-4 w-4" /> : <MessageSquare className="h-4 w-4" />}{iv?.sentAt ? L("Qayta yuborish", "Отправить ещё раз") : isMail ? "E-mail" : "SMS"}</Button></a>
+                  ) : <span className="text-xs text-muted-foreground">{iv ? L("aloqa yo‘q", "нет контакта") : "—"}</span>}</Td>
+                </tr>
+              );
+            })}</tbody>
+          </Table>
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">{L("Tugma telefoningizda SMS yoki pochta ilovasini tayyor matn bilan ochadi. Havola nomzod kabinetida ham turadi. Komissiya bu ro‘yxatni ko‘rmaydi: unda faqat kodlar.", "Кнопка откроет SMS или почту на вашем устройстве с готовым текстом. Ссылка также есть в кабинете кандидата. Комиссия этот список не видит: у неё только коды.")}</p>
     </Card>
   );
 }
