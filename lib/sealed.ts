@@ -72,6 +72,8 @@ export interface SealedContest {
   candidates: SealedCandidate[]; seals: Seal[];
   stage: "open" | "interview" | "revealed"; revealedAt?: string;
   weights: { test: number; interview: number };
+  /** Live site: snapshot of the real committee accounts in the pool (the demo uses POOL). */
+  members?: Evaluator[];
 }
 
 const t = (ru: string, uz: string): Txt => ({ ru, uz });
@@ -201,16 +203,20 @@ export function currentSeals(c: SealedContest): Seal[] {
 }
 export const sealScore = (s: Seal) => Math.round((s.answers.reduce((a, b) => a + b, 0) / (s.answers.length * 5)) * 100);
 
+/** Who can be drawn: real committee accounts on the live site, the demo pool otherwise. */
+export const membersOf = (c: SealedContest): Evaluator[] => c.members ?? POOL;
+export const evaluatorName = (c: SealedContest, id: string) => membersOf(c).find((e) => e.id === id)?.name ?? id;
+
 export function coiFlags(c: SealedContest): CoiFlag[] {
   const out: CoiFlag[] = [];
   for (const cand of c.candidates) for (const eid of c.committee) {
-    const e = POOL.find((x) => x.id === eid);
+    const e = membersOf(c).find((x) => x.id === eid);
     if (!e) continue;
     const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
     const stem = (s: string) => s.toLowerCase().replace(/(ova|ov|eva|ev|a)$/, "");
-    if (cand.surname && stem(cand.surname) === stem(e.surname)) out.push({ code: cand.code, evaluatorId: eid, field: t("Одинаковая фамилия", "Bir xil familiya"), value: e.surname });
-    else if (cand.employer && same(cand.employer, e.employer)) out.push({ code: cand.code, evaluatorId: eid, field: t("Общее прошлое место работы", "Umumiy oldingi ish joyi"), value: e.employer });
-    else if (cand.district && same(cand.district, e.district)) out.push({ code: cand.code, evaluatorId: eid, field: t("Один район проживания", "Bir yashash tumani"), value: e.district });
+    if (cand.surname && e.surname && stem(cand.surname) === stem(e.surname)) out.push({ code: cand.code, evaluatorId: eid, field: t("Одинаковая фамилия", "Bir xil familiya"), value: e.surname });
+    else if (cand.employer && e.employer && same(cand.employer, e.employer)) out.push({ code: cand.code, evaluatorId: eid, field: t("Общее прошлое место работы", "Umumiy oldingi ish joyi"), value: e.employer });
+    else if (cand.district && e.district && same(cand.district, e.district)) out.push({ code: cand.code, evaluatorId: eid, field: t("Один район проживания", "Bir yashash tumani"), value: e.district });
   }
   return out;
 }
@@ -250,6 +256,11 @@ export function receipt(c: SealedContest, code: string) {
   const mine = c.seals.filter((s) => s.code === code);
   const changes = mine.filter((s) => s.change);
   return { seals: mine, changes, hash: sha256(`${c.id}:${code}:${mine.map((s) => s.hash).join(",")}`), chain: verifyChain(c.seals) };
+}
+
+/** Live site before the first announcement: no contest yet. */
+export function emptyContest(): SealedContest {
+  return { id: "", title: t("", ""), position: t("", ""), createdAt: "", createdBy: "", questions: [], pool: [], committee: [], drawSeed: "", hh: [], candidates: [], seals: [], stage: "open", weights: { test: 40, interview: 60 }, members: [] };
 }
 
 /* ── demo contest: 4 candidates already registered and tested, waiting for the interview ── */

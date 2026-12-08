@@ -241,4 +241,7 @@ export interface User {
   /** contact details the user keeps in their own profile */
   phone?: string;
   email?: string;
+  /** committee accounts: used by the automatic conflict-of-interest check */
+  district?: string;
+  employer?: string;
 }

@@ -8,7 +8,7 @@ import { fnvHash } from "./rng";
 import { DEFAULT_TEST_TIME_LIMIT_SEC, scoreTest, TEST_QUESTIONS } from "./test-bank";
 import { DEMO_ASSESSMENTS, type AssessmentInput } from "./integrity";
 import { DEFAULT_METHODOLOGY, type Methodology } from "./methodology";
-import { commitSeed, demoContest, drawCommittee, hhImport, isRecused, newApplicationCode, newMeetingLink, newSeed, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type InterviewQ, type SealedContest } from "./sealed";
+import { commitSeed, demoContest, drawCommittee, emptyContest, type Evaluator, hhImport, isRecused, newApplicationCode, newMeetingLink, newSeed, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type InterviewQ, type SealedContest } from "./sealed";
 import type {
   AccessLog, AppealStatus, AuditEntry, COIDeclaration, Candidate, CaseStatus, Competition, InterviewCriterion,
   InvestigationCase, Role, Stage, User, Weights,
@@ -44,6 +44,8 @@ interface PersistState {
   observerAlerts: ObserverAlert[];
   /** the sealed competition (main flow) */
   sealed: SealedContest;
+  /** 1 = live site: the shared database was cleared of all demo data (set once, by the migration). */
+  clean?: number;
 }
 
 type Mutation = (s: PersistState) => PersistState;
@@ -77,6 +79,25 @@ function initialState(): PersistState {
     observerAlerts: [],
     sealed: demoContest(),
   };
+}
+
+/** Live site (shared database): no demo people, no demo contest. Only real accounts that users create. */
+function cleanState(): PersistState {
+  const base = initialState();
+  return {
+    ...base,
+    data: { organizations: [], evaluators: [], competitions: [], candidates: [], declarations: [], audit: [], cases: [], users: [] },
+    assessments: [],
+    sealed: emptyContest(),
+    clean: 1,
+  };
+}
+/** One-time migration of an old (demo) shared state: wipe everything, keep only the superadmin's own record. */
+function toClean(s: PersistState): PersistState {
+  if (s.clean) return s;
+  const sa = s.data?.users?.find((u) => u.id === SUPERADMIN_ID);
+  const c = cleanState();
+  return { ...c, ...localPart(s), data: { ...c.data, users: sa ? [sa] : [] } };
 }
 
 type RawAudit = Omit<AuditEntry, "id" | "seq" | "prevHash" | "hash">;
@@ -156,6 +177,10 @@ interface StoreApi extends PersistState {
   changeSeal: (code: string, answers: number[], reason: string) => ActionResult & { hash?: string };
   revealSealed: () => ActionResult;
   resetSealed: () => void;
+  /** live site: shared database, no demo data */
+  live: boolean;
+  createUser: (args: { role: Role; fullName: string; login: string; password: string; district?: string; employer?: string; phone?: string; email?: string }) => Promise<ActionResult>;
+  resetUserPassword: (userId: string, password: string) => Promise<ActionResult>;
 }
 
 /** A competition with results as exported from an external recruitment system (demo ARGOS format). */
@@ -218,11 +243,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const queue = useRef<Mutation[]>([]);
   const flushing = useRef(false);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** base for merging the server row: an old row without some field must not pull demo data back in */
+  const liveRef = useRef(false);
+  // (without the "clean" marker: the server row must say itself whether it was cleaned, or the migration would be skipped)
+  const base = (): PersistState => (liveRef.current ? { ...cleanState(), clean: undefined } : initialState());
 
   const rebase = useCallback(() => {
     const srv = server.current;
     if (!srv) return;
-    setState((cur) => queue.current.reduce((acc, fn) => fn(acc), { ...initialState(), ...srv.shared, ...localPart(cur) } as PersistState));
+    setState((cur) => queue.current.reduce((acc, fn) => fn(acc), { ...base(), ...srv.shared, ...localPart(cur) } as PersistState));
   }, []);
 
   const flush = useCallback(async () => {
@@ -232,7 +261,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       for (let attempt = 0; queue.current.length && attempt < 8; attempt++) {
         const srv = server.current!;
         const fns = queue.current.slice();
-        const next = fns.reduce((acc, fn) => fn(acc), { ...initialState(), ...srv.shared, ...localPart(stateRef.current) } as PersistState);
+        const next = fns.reduce((acc, fn) => fn(acc), { ...base(), ...srv.shared, ...localPart(stateRef.current) } as PersistState);
         const shared = sharedPart(next);
         let res: Response;
         try {
@@ -294,15 +323,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!body.configured) { setSync("local"); return; }
         if (!res.ok) { setSync("shared"); setSyncError(body.error ?? "Ошибка базы"); return; }
         setSync("shared");
+        liveRef.current = true;
         const loc = localPart(local ?? stateRef.current);
-        if (body.data) {
+        if (body.data?.clean) {
           server.current = { version: body.version, shared: body.data };
-          setState({ ...initialState(), ...body.data, riskConfig: { ...DEFAULT_RISK_CONFIG, ...(body.data.riskConfig ?? {}) }, ...loc });
+          setState({ ...cleanState(), ...body.data, riskConfig: { ...DEFAULT_RISK_CONFIG, ...(body.data.riskConfig ?? {}) }, ...loc });
         } else {
-          // Empty database: the first visitor seeds it with the fresh demo data.
-          server.current = { version: 0, shared: sharedPart(initialState()) };
-          setState({ ...initialState(), ...loc });
-          queue.current.push((x) => x);
+          // Empty database, or one still holding the old demo data: start the live site clean (done once; the marker stops repeats).
+          server.current = { version: body.data ? body.version : 0, shared: (body.data ?? sharedPart(cleanState())) as SharedState };
+          const cleaned = toClean({ ...cleanState(), clean: undefined, ...(body.data ?? {}), ...loc } as PersistState);
+          setState({ ...cleaned, sessionUserId: cleaned.data.users.some((u) => u.id === loc.sessionUserId) ? loc.sessionUserId : null });
+          queue.current.push(toClean);
           void flush();
         }
       } catch { if (!cancelled) setSync("local"); }
@@ -339,7 +370,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const role: Role | null = user ? (superadmin ? viewAs : user.role) : null;
   const canDo = (p: Permission) => superadmin || can(role, p);
   const allows = useCallback((p: Permission) => superadmin || can(role, p), [role, superadmin]);
-  const evaluatorOf = (u: User | null) => (!u ? undefined : USER_EVALUATOR[u.id] ?? (superadmin ? (stateRef.current.sealed.committee[0] ?? "E01") : undefined));
+  const live = sync === "shared";
+  // Live site: a committee account is its own evaluator. The superadmin never scores in someone else's name there.
+  const evaluatorOf = (u: User | null) => (!u ? undefined
+    : live ? (u.role === "committee" ? u.evaluatorId ?? u.id : undefined)
+    : USER_EVALUATOR[u.id] ?? (superadmin ? (stateRef.current.sealed.committee[0] ?? "E01") : undefined));
 
   const mutate = useCallback((fn: Mutation) => {
     setState((s) => fn(s));
@@ -642,6 +677,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setUserRole(userId, newRole) {
       if (!canDo("settings:manage")) return deny();
       if (userId === user?.id) return deny("O‘z rolingizni o‘zgartira olmaysiz.");
+      if (userId === SUPERADMIN_ID) return deny("Superadministratorni o‘zgartirib bo‘lmaydi.");
+      if (newRole === "admin" && live && !superadmin) return deny("Administratorni faqat superadministrator tayinlaydi.");
       const u = stateRef.current.data.users.find((x) => x.id === userId)!;
       const a = actor();
       mutate((st) => appendAudit({ ...st, data: { ...st.data, users: st.data.users.map((x) => (x.id === userId ? { ...x, role: newRole } : x)) } }, [{ ...a, ts: now(), action: "ROLE_CHANGED", field: u.fullName, oldValue: u.role, newValue: newRole }]));
@@ -650,6 +687,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toggleUser(userId) {
       if (!canDo("settings:manage")) return deny();
       if (userId === user?.id) return deny("O‘z hisobingizni bloklay olmaysiz.");
+      if (userId === SUPERADMIN_ID) return deny("Superadministratorni bloklab bo‘lmaydi.");
       const u = stateRef.current.data.users.find((x) => x.id === userId)!;
       const a = actor();
       mutate((st) => appendAudit({ ...st, data: { ...st.data, users: st.data.users.map((x) => (x.id === userId ? { ...x, active: !x.active } : x)) } }, [{ ...a, ts: now(), action: "ROLE_CHANGED", field: u.fullName, oldValue: u.active ? "faol" : "bloklangan", newValue: u.active ? "bloklangan" : "faol" }]));
@@ -724,6 +762,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     reset() {
       const keep = stateRef.current.sessionUserId;
+      if (liveRef.current) return; // the live database is never reset from the UI
       mutate(() => ({ ...initialState(), sessionUserId: keep }));
     },
 
@@ -894,14 +933,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     createSealed({ titleRu, titleUz, questionIds, custom = [] }) {
       if (!canDo("settings:manage")) return deny("Tanlovni faqat administrator e'lon qiladi.");
       if (questionIds.length + custom.length < 3) return deny("Kamida 3 ta savol tanlang.");
+      if (!titleRu.trim() && !titleUz.trim()) return deny("Lavozim nomini kiriting.");
+      // Live site: the pool is the real committee accounts. The demo keeps its six fictional members.
+      const members: Evaluator[] | undefined = live ? stateRef.current.data.users.filter((u) => u.role === "committee" && u.active).map((u) => ({
+        id: u.evaluatorId ?? u.id, name: u.fullName, surname: u.fullName.split(" ")[1] ?? "", district: u.district ?? "", employer: u.employer ?? "",
+      })) : undefined;
+      if (members && !members.length) return deny("Avval Sozlamalarda kamida bitta komissiya a'zosi hisobini yarating.");
       const ts = now();
       const id = `HT-${Date.now().toString(36).toUpperCase()}`;
       // The key is random and stays secret until the draw; only its hash is published now.
       const seed = newSeed();
       const contest: SealedContest = {
         id, createdAt: ts, createdBy: user?.fullName ?? "admin", title: { ru: titleRu.trim() || titleUz, uz: titleUz.trim() || titleRu }, position: { ru: titleRu, uz: titleUz },
-        questions: [...QUESTION_BANK.filter((q) => questionIds.includes(q.id)), ...custom], pool: POOL.map((e) => e.id), committee: [], drawSeed: seed, drawCommit: commitSeed(seed), commitAt: ts,
-        hh: [], candidates: [], seals: [], stage: "open", weights: { test: 40, interview: 60 },
+        questions: [...QUESTION_BANK.filter((q) => questionIds.includes(q.id)), ...custom], pool: (members ?? POOL).map((e) => e.id), committee: [], drawSeed: seed, drawCommit: commitSeed(seed), commitAt: ts,
+        hh: [], candidates: [], seals: [], stage: "open", weights: { test: 40, interview: 60 }, ...(members ? { members } : {}),
       };
       const a = actor();
       mutate((st) => appendAudit({ ...st, sealed: contest }, [{ ...a, ts, action: "COMPETITION_CREATED", field: id, newValue: contest.title.ru, reason: `Qur'a kaliti muhri e'lon qilindi: ${contest.drawCommit}` }]));
@@ -910,9 +955,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     drawSealed() {
       if (!canDo("settings:manage")) return deny("Qur'ani faqat administrator boshlaydi.");
       const c = stateRef.current.sealed;
+      if (!c.id) return deny("Avval tanlov e'lon qiling.");
       if (c.committee.length) return deny("Qur'a allaqachon o‘tkazilgan.");
       const ts = now();
-      const committee = drawCommittee(c.pool, c.drawSeed, 3, ["E01", "E02", "E03"]);
+      const committee = c.members ? drawCommittee(c.pool, c.drawSeed, Math.min(3, c.pool.length)) : drawCommittee(c.pool, c.drawSeed, 3, ["E01", "E02", "E03"]);
       const a = actor();
       mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, committee, drawAt: ts } }, [{ ...a, ts, action: "COMMITTEE_DRAWN", field: c.id, newValue: committee.join(", "), reason: `Kalit ochildi: ${c.drawSeed}; sha256 = ${c.drawCommit ?? "—"}` }]));
       return { ok: true };
@@ -934,7 +980,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const c = stateRef.current.sealed;
       const name = fullName.trim().replace(/\s+/g, " ");
       if (name.split(" ").length < 2 || name.length > 80) return deny("Ism va familiyani kiriting.");
+      if (!c.id) return deny("Hozircha ochiq tanlov yo‘q.");
       if (c.stage === "revealed") return deny("Tanlov yakunlangan.");
+      if (live && !user) return deny("Avval tizimga kiring.");
+      if (live && user && c.candidates.some((x) => x.userId === user.id)) return deny("Siz bu tanlovga allaqachon ariza bergansiz.");
       const code = newApplicationCode(c.id, c.candidates.map((x) => x.code));
       const ts = now();
       const ct = (contact ?? "").trim() || user?.phone || user?.email || "";
@@ -1062,7 +1111,39 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, stage: "revealed", revealedAt: ts } }, [{ ...a, ts, action: "EVALUATIONS_FINALIZED", field: c.id, newValue: "Ismlar ochildi", reason: `Zanjir izi: ${c.seals[c.seals.length - 1]?.hash.slice(0, 16) ?? "—"}` }]));
       return { ok: true };
     },
-    resetSealed() { mutate((st) => ({ ...st, sealed: demoContest() })); },
+    resetSealed() { if (!liveRef.current) mutate((st) => ({ ...st, sealed: demoContest() })); },
+    live,
+    async createUser({ role: newRole, fullName, login, password, district, employer, phone, email }) {
+      if (!canDo("settings:manage")) return deny();
+      if (newRole === "admin" && !superadmin) return deny("Administratorni faqat superadministrator yaratadi.");
+      const name = fullName.trim().replace(/\s+/g, " ");
+      const lg = login.trim().toLowerCase();
+      if (name.length < 5 || name.length > 80) return deny("F.I.Sh. 5–80 belgi bo‘lishi kerak.");
+      if (!/^[a-z0-9_.-]{3,30}$/.test(lg) && !/^[a-z0-9_.+-]{1,40}@[a-z0-9.-]+\.[a-z]{2,}$/.test(lg)) return deny("Login 3–30 belgi (lotin harflari, raqamlar, _ . -) yoki e-mail.");
+      if (password.length < 6 || password.length > 128) return deny("Parol kamida 6 belgi bo‘lishi kerak.");
+      if (lg === "superadmin" || stateRef.current.data.users.some((x) => x.username === lg)) return deny("Bu login band.");
+      const hash = await hashLocalPassword(lg, password);
+      const id = `U-${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 1296).toString(36).toUpperCase()}`;
+      const u: User = {
+        id, username: lg, fullName: name, role: newRole, active: true, selfRegistered: true, localPasswordHash: hash,
+        ...(newRole === "committee" ? { evaluatorId: id, district: district?.trim() || undefined, employer: employer?.trim() || undefined } : {}),
+        ...(phone?.trim() ? { phone: phone.trim() } : {}), ...(email?.trim() ? { email: email.trim().toLowerCase() } : {}),
+      };
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, users: [...st.data.users, u] } }, [{ ...a, ts: now(), action: "ROLE_CHANGED", field: name, oldValue: "—", newValue: newRole, reason: `Yangi hisob: ${lg}` }]));
+      return { ok: true, message: "Hisob yaratildi." };
+    },
+    async resetUserPassword(userId, password) {
+      if (!canDo("settings:manage")) return deny();
+      const u = stateRef.current.data.users.find((x) => x.id === userId);
+      if (!u || u.id === SUPERADMIN_ID) return deny();
+      if (u.role === "admin" && !superadmin) return deny("Administrator parolini faqat superadministrator o‘zgartiradi.");
+      if (password.length < 6 || password.length > 128) return deny("Parol kamida 6 belgi bo‘lishi kerak.");
+      const hash = await hashLocalPassword(u.username, password);
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, users: st.data.users.map((x) => (x.id === userId ? { ...x, selfRegistered: true, localPasswordHash: hash } : x)) } }, [{ ...a, ts: now(), action: "PROFILE_UPDATED", field: u.username, newValue: "parol (administrator)" }]));
+      return { ok: true, message: "Yangi parol o‘rnatildi." };
+    },
 
     importCompetition(draft) {
       if (!canDo("cases:manage") && !canDo("settings:manage")) return deny();
