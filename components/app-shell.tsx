@@ -91,6 +91,8 @@ export function ThemeToggle({ light }: { light?: boolean }) {
 
 export function DemoBanner() {
   const { t } = useI18n();
+  const { live } = useStore();
+  if (live) return null;
   return (
     <div className="no-print flex items-center justify-center gap-2 bg-navy px-4 py-1.5 text-center text-[11px] font-medium text-blue-100">
       <FlaskConical className="h-3.5 w-3.5 shrink-0 text-amber-300" />
@@ -123,7 +125,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!store.ready || !store.user) {
     return <div className="grid min-h-screen place-items-center"><Activity className="h-6 w-6 animate-pulse text-brand" /></div>;
   }
-  const items = NAV.filter((n) => store.allows(n.perm));
+  // Live site: only the working sections (contest, observer, settings, profile). The extended prototype stays in the demo.
+  const LIVE_NAV = ["/tanlov", "/kuzatuv", "/sozlamalar", "/profil"];
+  const items = NAV.filter((n) => store.allows(n.perm) && (!store.live || LIVE_NAV.includes(n.href)));
   const groups = [...new Set(items.map((i) => i.group))];
 
   const renderGroup = (g: string) => (
@@ -148,10 +152,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     <nav className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-5">
       <Link href="/" className="px-2"><Logo light /></Link>
       {store.role === "candidate" && (
-        <Link href="/tanlov?s=2" className="rounded-lg bg-brand px-3 py-2 text-center text-sm font-medium text-white hover:bg-brand/90">{t("Kod olish va test")}</Link>
+        <Link href={store.live ? "/tanlov" : "/tanlov?s=2"} className="rounded-lg bg-brand px-3 py-2 text-center text-sm font-medium text-white hover:bg-brand/90">{t(store.live ? "Mening arizam" : "Kod olish va test")}</Link>
       )}
-      {groups.filter((g) => g === "Asosiy").map((g) => renderGroup(g))}
-      {groups.some((g) => g !== "Asosiy") && (
+      {groups.filter((g) => g === "Asosiy" || (store.live && g === "Tizim")).map((g) => renderGroup(g))}
+      {!store.live && groups.some((g) => g !== "Asosiy") && (
         <details className="group/more" open={groups.filter((g) => g !== "Asosiy").some((g) => items.some((i) => i.group === g && (path === i.href || path.startsWith(i.href + "/"))))}>
           <summary className="cursor-pointer list-none rounded-lg px-3 py-2 text-sm text-blue-100/75 hover:bg-white/5 hover:text-white">{t("Yana (kengaytirilgan prototip)")} ▾</summary>
           <div className="mt-3 space-y-5">{groups.filter((g) => g !== "Asosiy").map((g) => renderGroup(g))}</div>

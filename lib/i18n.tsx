@@ -46,6 +46,7 @@ const RU: Record<string, string> = {
   "Pochta to‘g‘ri, parol esa Vercel’dagi SUPERADMIN_PASSWORD bilan mos emas.": "Почта верная, но пароль не совпадает с SUPERADMIN_PASSWORD в Vercel.",
   "Bu pochta Vercel’dagi SUPERADMIN_EMAIL bilan mos emas.": "Эта почта не совпадает с SUPERADMIN_EMAIL в Vercel.",
   "Mening profilim": "Мой профиль",
+  "Mening arizam": "Моя заявка",
   Superadministrator: "Суперадминистратор",
   "Rol sifatida ko‘rish": "Смотреть как роль",
   "ali yoki ali@pochta.uz": "ali или ali@pochta.uz",

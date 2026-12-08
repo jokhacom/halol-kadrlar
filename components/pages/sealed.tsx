@@ -2,9 +2,9 @@
 import { AlertTriangle, BadgeCheck, CalendarClock, Mail, MessageSquare, Video, CheckCircle2, ClipboardCheck, Copy, Dices, EyeOff, Fingerprint, Gavel, KeyRound, Lock, Megaphone, ReceiptText, RotateCcw, Send, Timer, ShieldAlert, Unlock, UserRound, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useL, useTx } from "@/components/method-test";
-import { Badge, Button, Card, Input, Label, Table, Td, Textarea, Th, useToast } from "@/components/ui/primitives";
+import { Badge, Button, Card, Input, Label, Table, Tabs, Td, Textarea, Th, useToast } from "@/components/ui/primitives";
 import { useNavigate, useQuery } from "@/lib/nav";
-import { customQuestion, coiFlags, inviteText, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, POOL, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type InterviewQ, type SealedCandidate, type SealedContest } from "@/lib/sealed";
+import { customQuestion, coiFlags, evaluatorName, inviteText, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type InterviewQ, type SealedCandidate, type SealedContest } from "@/lib/sealed";
 import { useSlogan } from "@/lib/i18n";
 import { DEMO_PASSWORD, useStore } from "@/lib/store";
 import { TEST_QUESTIONS } from "@/lib/test-bank";
@@ -18,7 +18,6 @@ const STEPS: { n: Step; icon: typeof Megaphone; ru: string; uz: string; who: { r
   { n: 4, icon: ReceiptText, ru: "Итог и квитанция", uz: "Natija va kvitansiya", who: { ru: "Все", uz: "Hamma" } },
   { n: 5, icon: ShieldAlert, ru: "Попытка подкрутить", uz: "Ballni “to‘g‘rilash” urinishi", who: { ru: "Наблюдатель", uz: "Kuzatuvchi" }, login: "auditor" },
 ];
-const evName = (id: string) => POOL.find((e) => e.id === id)?.name ?? id;
 const memberNo = (c: SealedContest, id: string) => c.committee.indexOf(id) + 1;
 const short = (h: string) => `${h.slice(0, 8)}…${h.slice(-4)}`;
 const appKey = (c: SealedContest) => `hk-app-${c.id}`;
@@ -33,7 +32,8 @@ function useMyApplication(c: SealedContest) {
   useEffect(() => { try { setStored(localStorage.getItem(appKey(c))); } catch {} }, [c.id]);
   const byBrowser = c.candidates.find((x) => x.code === stored);
   const byAccount = s.user ? [...c.candidates].reverse().find((x) => x.userId === s.user!.id) : undefined;
-  const me = byBrowser ?? (stored === "" ? undefined : byAccount);
+  // Live site: one account = one application; a code remembered by a shared computer must not show someone else's.
+  const me = s.live ? byAccount : byBrowser ?? (stored === "" ? undefined : byAccount);
   const remember = (code: string | null) => { try { localStorage.setItem(appKey(c), code ?? ""); } catch {} setStored(code ?? ""); };
   return { me, remember };
 }
@@ -50,6 +50,7 @@ export default function SealedPage() {
   const go = (n: Step) => navigate(`/tanlov?s=${n}`);
   const c = s.sealed;
   const chain = verifyChain(c.seals);
+  if (s.live) return <LiveTanlov />;
   async function switchTo(username: string, n: Step) { await s.login(username, DEMO_PASSWORD); navigate(`/tanlov?s=${n}`); }
   const cur = STEPS[step - 1];
   const roleOk = !cur.login || (cur.login === "admin" && s.role === "admin") || (cur.login === "nomzod" && (s.role === "candidate" || !s.user)) || (cur.login === "komissiya" && !!s.myEvaluatorId) || (cur.login === "auditor" && (s.role === "auditor" || s.role === "admin"));
@@ -119,13 +120,50 @@ function StepAnnounce({ c }: { c: SealedContest }) {
     if (r.ok) { setPublished(title.trim()); setTitle(""); setCustom([]); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch {} }
   };
   const addQ = () => { if (!newQ.trim()) return; setCustom([...custom, customQuestion(newQ, custom.length + 1)]); setNewQ(""); };
+  const live = s.live;
+  const pool = s.data.users.filter((u) => u.role === "committee" && u.active);
+  const form = s.allows("settings:manage") && (
+    <Card className="space-y-3 p-5">
+      <p className="font-semibold">{L("Yangi tanlov e'lon qilish", "Объявить новый конкурс")}</p>
+      {live && c.id && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">{L("Yangi tanlov joriy tanlov o‘rnini egallaydi.", "Новый конкурс заменит текущий.")}</p>}
+      <div><Label>{L("Lavozim", "Должность")}</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={L("Masalan: dispetcher", "Например: диспетчер")} /></div>
+      {live && (
+        <div className="rounded-lg bg-muted/50 p-3 text-xs">
+          <p className="font-medium">{L(`Qur'a puli: ${pool.length} komissiya a'zosi`, `Пул для жребия: членов комиссии — ${pool.length}`)}</p>
+          {pool.length ? <p className="mt-1 text-muted-foreground">{pool.map((u) => u.fullName).join(", ")}</p>
+            : <p className="mt-1 text-red-600">{L("Avval Sozlamalar → Foydalanuvchilar bo‘limida komissiya a'zolari hisoblarini yarating.", "Сначала создайте аккаунты членов комиссии: Настройки системы → Пользователи.")} <a href="/sozlamalar" className="font-medium underline">{L("Sozlamalar", "Открыть")}</a></p>}
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">{L("Qur'a kalitini tizim yaratadi: hozir faqat uning muhri e'lon qilinadi, qur'a keyinroq alohida tugma bilan o‘tkaziladi.", "Ключ жребия создаёт система: сейчас публикуется только его печать, жребий проводится позже отдельной кнопкой.")}</p>
+      <div><Label>{L("Savollar banki", "Банк вопросов")}</Label>
+        <div className="space-y-1">{QUESTION_BANK.map((qq) => <label key={qq.id} className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={qs.includes(qq.id)} onChange={(e) => setQs(e.target.checked ? [...qs, qq.id] : qs.filter((x) => x !== qq.id))} />{tx(qq.text)}</label>)}</div>
+        {custom.length > 0 && <ul className="mt-2 space-y-1">{custom.map((qq) => <li key={qq.id} className="flex items-start gap-2 rounded-lg bg-brand-50 px-2 py-1 text-xs dark:bg-brand/15"><span className="flex-1">{qq.text.uz}</span><button type="button" className="text-muted-foreground hover:text-red-600" aria-label={L("O‘chirish", "Удалить")} onClick={() => setCustom(custom.filter((x) => x.id !== qq.id))}>✕</button></li>)}</ul>}
+        <div className="mt-2 flex gap-2"><Input value={newQ} onChange={(e) => setNewQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addQ(); }} placeholder={L("O‘z savolingizni yozing", "Напишите свой вопрос")} /><Button type="button" variant="outline" disabled={!newQ.trim()} onClick={addQ}>{L("Savol qo‘shish", "Добавить вопрос")}</Button></div>
+        <p className="mt-1 text-[11px] text-muted-foreground">{L("O‘z savolingiz ham 1–5 ballik shkala bilan baholanadi: 1 — umumiy gaplar, 3 — qisman, 5 — aniq misol va natija.", "Свой вопрос оценивается по той же шкале 1–5: 1 — общие слова, 3 — частично, 5 — конкретный пример и результат.")}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={!title.trim() || (live && !pool.length)} onClick={publish}><Megaphone className="h-4 w-4" />{L("E'lon qilish", "Объявить конкурс")}</Button>
+        {!live && <Button variant="ghost" onClick={() => { s.resetSealed(); toast.show(L("Demo tanlov tiklandi", "Демо-конкурс восстановлен")); }}><RotateCcw className="h-4 w-4" />{L("Demo’ni tiklash", "Сбросить демо")}</Button>}
+      </div>
+    </Card>
+  );
+  if (live && !c.id) return (
+    <div className="grid gap-5 lg:grid-cols-[1fr_1fr]">
+      <Card className="space-y-2 p-5 text-sm">
+        <p className="flex items-center gap-2 font-semibold"><Megaphone className="h-4 w-4 text-brand" />{L("Hozircha tanlov yo‘q", "Конкурсов пока нет")}</p>
+        <p className="text-muted-foreground">{L("1) Sozlamalarda komissiya a'zolari hisoblarini yarating. 2) Shu yerda lavozim va savollarni tanlab, tanlovni e'lon qiling. 3) Qur'ani o‘tkazing. Nomzodlar ro‘yxatdan o‘tib, ariza beradi.", "1) Создайте аккаунты членов комиссии в Настройках системы. 2) Здесь выберите должность и вопросы и объявите конкурс. 3) Проведите жребий. Кандидаты сами регистрируются и подают заявку.")}</p>
+      </Card>
+      {form}
+      {toast.node}
+    </div>
+  );
   return (
     <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
-      <ApplicantsCard c={c} />
+      {!live && <ApplicantsCard c={c} />}
       {published && (
         <Card className="flex flex-wrap items-center justify-between gap-3 border-teal-600/30 bg-teal-50 p-4 text-sm text-teal-900 dark:bg-teal-500/10 dark:text-teal-100 lg:col-span-2">
-          <span>{L(`«${published}» tanlovi e'lon qilindi va endi joriy tanlov shu. Nomi sahifa tepasida (${c.id}), savollari pastda. Nomzodlar unga 2-qadamda (“Nomzod: kod va test”) ariza beradi.`, `Конкурс «${published}» объявлен и теперь он текущий. Его название вверху страницы (${c.id}), вопросы ниже. Кандидаты подают заявку на шаге 2 («Кандидат: код и тест»).`)}</span>
-          <Button size="sm" onClick={viewAsCandidate}><UserRound className="h-4 w-4" />{L("Nomzod sifatida ko‘rish", "Посмотреть как кандидат")}</Button>
+          <span>{live ? L(`«${published}» tanlovi e'lon qilindi. Nomzodlar uni o‘z kabinetida ko‘radi va ariza beradi. Endi qur'ani o‘tkazing.`, `Конкурс «${published}» объявлен. Кандидаты увидят его в своём кабинете и подадут заявку. Теперь проведите жребий.`) : L(`«${published}» tanlovi e'lon qilindi va endi joriy tanlov shu. Nomi sahifa tepasida (${c.id}), savollari pastda. Nomzodlar unga 2-qadamda (“Nomzod: kod va test”) ariza beradi.`, `Конкурс «${published}» объявлен и теперь он текущий. Его название вверху страницы (${c.id}), вопросы ниже. Кандидаты подают заявку на шаге 2 («Кандидат: код и тест»).`)}</span>
+          {!live && <Button size="sm" onClick={viewAsCandidate}><UserRound className="h-4 w-4" />{L("Nomzod sifatida ko‘rish", "Посмотреть как кандидат")}</Button>}
         </Card>
       )}
       <Card className="space-y-4 p-5">
@@ -146,29 +184,13 @@ function StepAnnounce({ c }: { c: SealedContest }) {
           <p className="text-sm text-muted-foreground">{L("Kalitni tizim tasodifiy yaratadi. E'lon paytida faqat uning muhri chiqadi, kalitning o‘zi qur'a vaqtida ochiladi. Shuning uchun kalitni oldindan hech kim bilmaydi va “kerakli” komissiyani tanlab bo‘lmaydi.", "Ключ генерирует система случайно. При объявлении публикуется только его печать, сам ключ раскрывается в момент жребия. Поэтому заранее ключ не знает никто и подобрать «нужную» комиссию нельзя.")}</p>
           <ul className="grid gap-1.5 text-sm">{c.pool.map((id) => (
             <li key={id} className={cn("flex items-center justify-between rounded-lg px-3 py-2", c.committee.includes(id) ? "bg-brand-50 font-medium dark:bg-brand/15" : "bg-muted/50 text-muted-foreground")}>
-              <span>{evName(id)}</span>{c.committee.includes(id) ? <Badge>{L(`a'zo №${memberNo(c, id)}`, `член №${memberNo(c, id)}`)}</Badge> : <span className="text-xs">{L("pulda", "в пуле")}</span>}
+              <span>{evaluatorName(c, id)}</span>{c.committee.includes(id) ? <Badge>{L(`a'zo №${memberNo(c, id)}`, `член №${memberNo(c, id)}`)}</Badge> : <span className="text-xs">{L("pulda", "в пуле")}</span>}
             </li>
           ))}</ul>
           <DrawProof c={c} />
         </Card>
-        <HhCard c={c} />
-        {s.role === "admin" && (
-          <Card className="space-y-3 p-5">
-            <p className="font-semibold">{L("Yangi tanlov e'lon qilish", "Объявить новый конкурс")}</p>
-            <div><Label>{L("Lavozim", "Должность")}</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={L("Masalan: dispetcher", "Например: диспетчер")} /></div>
-            <p className="text-xs text-muted-foreground">{L("Qur'a kalitini tizim yaratadi: hozir faqat uning muhri e'lon qilinadi, qur'a keyinroq alohida tugma bilan o‘tkaziladi.", "Ключ жребия создаёт система: сейчас публикуется только его печать, жребий проводится позже отдельной кнопкой.")}</p>
-            <div><Label>{L("Savollar banki", "Банк вопросов")}</Label>
-              <div className="space-y-1">{QUESTION_BANK.map((qq) => <label key={qq.id} className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={qs.includes(qq.id)} onChange={(e) => setQs(e.target.checked ? [...qs, qq.id] : qs.filter((x) => x !== qq.id))} />{tx(qq.text)}</label>)}</div>
-              {custom.length > 0 && <ul className="mt-2 space-y-1">{custom.map((qq) => <li key={qq.id} className="flex items-start gap-2 rounded-lg bg-brand-50 px-2 py-1 text-xs dark:bg-brand/15"><span className="flex-1">{qq.text.uz}</span><button type="button" className="text-muted-foreground hover:text-red-600" aria-label={L("O‘chirish", "Удалить")} onClick={() => setCustom(custom.filter((x) => x.id !== qq.id))}>✕</button></li>)}</ul>}
-              <div className="mt-2 flex gap-2"><Input value={newQ} onChange={(e) => setNewQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addQ(); }} placeholder={L("O‘z savolingizni yozing", "Напишите свой вопрос")} /><Button type="button" variant="outline" disabled={!newQ.trim()} onClick={addQ}>{L("Savol qo‘shish", "Добавить вопрос")}</Button></div>
-              <p className="mt-1 text-[11px] text-muted-foreground">{L("O‘z savolingiz ham 1–5 ballik shkala bilan baholanadi: 1 — umumiy gaplar, 3 — qisman, 5 — aniq misol va natija.", "Свой вопрос оценивается по той же шкале 1–5: 1 — общие слова, 3 — частично, 5 — конкретный пример и результат.")}</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={!title.trim()} onClick={publish}><Megaphone className="h-4 w-4" />{L("E'lon qilish", "Объявить конкурс")}</Button>
-              <Button variant="ghost" onClick={() => { s.resetSealed(); toast.show(L("Demo tanlov tiklandi", "Демо-конкурс восстановлен")); }}><RotateCcw className="h-4 w-4" />{L("Demo’ni tiklash", "Сбросить демо")}</Button>
-            </div>
-          </Card>
-        )}
+        {!live && <HhCard c={c} />}
+        {form}
       </div>
       {toast.node}
     </div>
@@ -190,7 +212,7 @@ function DrawProof({ c }: { c: SealedContest }) {
       </>) : (
         <div className="space-y-2">
           <p className="text-muted-foreground">{L("2. Kalit hali sir. Qur'a o‘tkazilganda ochiladi.", "2. Ключ пока секретный. Он раскроется при жребии.")}</p>
-          {s.role === "admin" && <Button size="sm" onClick={() => { const r = s.drawSealed(); toast.show(r.ok ? L("Qur'a o‘tkazildi, kalit ochildi", "Жребий проведён, ключ раскрыт") : r.error, r.ok ? "ok" : "err"); }}><Dices className="h-4 w-4" />{L("Qur'ani o‘tkazish", "Провести жребий")}</Button>}
+          {s.allows("settings:manage") && <Button size="sm" onClick={() => { const r = s.drawSealed(); toast.show(r.ok ? L("Qur'a o‘tkazildi, kalit ochildi", "Жребий проведён, ключ раскрыт") : r.error, r.ok ? "ok" : "err"); }}><Dices className="h-4 w-4" />{L("Qur'ani o‘tkazish", "Провести жребий")}</Button>}
         </div>
       )}
       {toast.node}
@@ -230,7 +252,7 @@ function StepCandidate({ c }: { c: SealedContest }) {
   const toast = useToast();
   const tx = useTx();
   const { me, remember } = useMyApplication(c);
-  const [form, setForm] = useState({ fullName: "", district: "", employer: "", contact: "" });
+  const [form, setForm] = useState({ fullName: s.live ? s.user?.fullName ?? "" : "", district: "", employer: "", contact: s.live ? s.user?.phone ?? s.user?.email ?? "" : "" });
 
   if (!me) return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -248,7 +270,8 @@ function StepCandidate({ c }: { c: SealedContest }) {
       <Card className="space-y-2 p-5 text-sm text-muted-foreground">
         <p className="flex items-center gap-2 font-semibold text-foreground"><EyeOff className="h-4 w-4 text-brand" />{L("Komissiya ismingizni ko‘rmaydi", "Комиссия не увидит ваше имя")}</p>
         <p>{L("Har bir tanlov uchun yangi kod yaratiladi, hatto o‘sha akkaunt uchun ham. To‘liq kodni faqat komissiya ko‘radi; siz faqat oxirgi 2 belgini ko‘rasiz (HK-••••75). Shuning uchun kodni komissiya a'zosiga aytib, “o‘zimnikini” ko‘rsatib bo‘lmaydi.", "Для каждого конкурса создаётся новый код, даже для того же аккаунта. Полный код видит только комиссия, вы видите лишь 2 последних символа (HK-••••75). Поэтому назвать свой код члену комиссии и «показать, кто я» невозможно.")}</p>
-        <p>{L("Demo uchun: familiyani “Karimov” deb yozib ko‘ring — tizim komissiya a'zosi Karimova bilan to‘qnashuvni o‘zi topadi.", "Для демо: укажите фамилию «Karimov» — система сама найдёт конфликт с членом комиссии Karimova.")}</p>
+        {s.live ? <p>{L("Tuman va oldingi ish joyi manfaatlar to‘qnashuvini avtomatik tekshirish uchun kerak: komissiya a'zosi bilan moslik bo‘lsa, u sizni baholamaydi.", "Район и прошлое место работы нужны для автоматической проверки конфликта интересов: если совпадёт с членом комиссии, он вас не оценивает.")}</p>
+          : <p>{L("Demo uchun: familiyani “Karimov” deb yozib ko‘ring — tizim komissiya a'zosi Karimova bilan to‘qnashuvni o‘zi topadi.", "Для демо: укажите фамилию «Karimov» — система сама найдёт конфликт с членом комиссии Karimova.")}</p>}
       </Card>
       {toast.node}
     </div>
@@ -259,7 +282,7 @@ function StepCandidate({ c }: { c: SealedContest }) {
       <Card className="space-y-3 p-5 text-center">
         <p className="text-xs uppercase tracking-wide text-muted-foreground">{L("Sizning kodingiz (shu tanlov uchun)", "Ваш код (только для этого конкурса)")}</p>
         <p className="font-mono text-4xl font-bold tracking-wider text-brand">{maskCode(me.code)}</p>
-        <Button variant="ghost" size="sm" onClick={() => remember(null)}>{L("Boshqa nomzod", "Другой кандидат")}</Button>
+        {!s.live && <Button variant="ghost" size="sm" onClick={() => remember(null)}>{L("Boshqa nomzod", "Другой кандидат")}</Button>}
       </Card>
       {me.test ? (
         <Card className="space-y-2 p-5">
@@ -342,7 +365,7 @@ function TimedTest({ code }: { code: string }) {
 }
 
 /* ───────── 3. Committee: code only, structured interview, seal ───────── */
-function StepCommittee({ c, switchTo }: { c: SealedContest; switchTo: (u: string, n: Step) => void }) {
+function StepCommittee({ c, switchTo }: { c: SealedContest; switchTo?: (u: string, n: Step) => void }) {
   const s = useStore();
   const L = useL();
   const eid = s.myEvaluatorId;
@@ -355,8 +378,10 @@ function StepCommittee({ c, switchTo }: { c: SealedContest; switchTo: (u: string
     <div className="space-y-4">
       <Card className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
         <span><b>{s.user?.fullName}</b> · {inCommittee ? L(`komissiya a'zosi №${memberNo(c, eid)} (qur'a bilan)`, `член комиссии №${memberNo(c, eid)} (по жребию)`) : L("komissiyaga tushmagan", "не в комиссии")}</span>
-        <span className="flex gap-1">{["komissiya", "komissiya2", "komissiya3"].map((u, i) => <Button key={u} size="sm" variant={s.user?.username === u ? "default" : "outline"} onClick={() => switchTo(u, 3)}>№{i + 1}</Button>)}</span>
+        {switchTo && <span className="flex gap-1">{["komissiya", "komissiya2", "komissiya3"].map((u, i) => <Button key={u} size="sm" variant={s.user?.username === u ? "default" : "outline"} onClick={() => switchTo(u, 3)}>№{i + 1}</Button>)}</span>}
       </Card>
+      {!inCommittee ? null : c.candidates.length === 0 && <Card className="p-5 text-sm text-muted-foreground">{L("Hali ariza yo‘q. Nomzodlar ariza berib, testni topshirgach, ularning kodlari shu yerda chiqadi.", "Заявок пока нет. Когда кандидаты подадут заявку и сдадут тест, их коды появятся здесь.")}</Card>}
+      {inCommittee && (
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
         <Card className="divide-y divide-border">
           {c.candidates.map((cand) => {
@@ -372,6 +397,7 @@ function StepCommittee({ c, switchTo }: { c: SealedContest; switchTo: (u: string
         </Card>
         {code && <InterviewForm key={`${code}:${eid}`} c={c} code={code} eid={eid} />}
       </div>
+      )}
     </div>
   );
 }
@@ -499,7 +525,7 @@ function ApplicantsCard({ c }: { c: SealedContest }) {
   const s = useStore();
   const L = useL();
   const ru = L("uz", "ru") === "ru";
-  if (s.role !== "admin") return null;
+  if (!s.allows("settings:manage")) return null;
   return (
     <Card className="space-y-3 p-5 lg:col-span-2">
       <p className="flex items-center gap-2 font-semibold"><Users className="h-4 w-4 text-brand" />{L(`Arizalar (${c.candidates.length})`, `Заявки (${c.candidates.length})`)}</p>
@@ -644,12 +670,12 @@ export function ObserverPanel({ c }: { c: SealedContest }) {
   const post = `HALOL KADRLAR · ${c.id} · ${new Date().toISOString().slice(0, 10)}\n${L("Kunlik zanjir izi", "Отпечаток журнала за день")}: ${fp}\n${L("Muhrlar", "Печатей")}: ${c.seals.length}`;
   return (
     <div className="grid gap-5 lg:grid-cols-2">
-      <Card className="space-y-3 p-5">
+      {!s.live && <Card className="space-y-3 p-5">
         <p className="flex items-center gap-2 font-semibold"><Send className={cn("h-4 w-4", g.flag ? "text-amber-600" : "text-brand")} />{L("hh.uz arizalari va tanlov ishtirokchilari", "Отклики на hh.uz и участники конкурса")}{g.flag && <Badge variant="neutral" className="text-amber-700">{L("signal", "сигнал")}</Badge>}</p>
         <p className="text-sm">{L(`hh'da ${g.imported} ta ariza, tizim ${g.invited} ta havola yubordi, tanlovda ${g.participants} kishi.`, `На hh ${g.imported} откликов, система отправила ${g.invited} ссылок, в конкурсе ${g.participants} человек.`)}</p>
         {g.flag ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-100">{L(`${g.missing} kishi tanlovga yetib kelmadi. Ularga havolani HR emas, tizim yuborgan — demak HR ularni “saralab” tashlay olmagan. Shunga qaramay ro‘yxatni tekshiring: kimdir bosim ostida voz kechgan bo‘lishi mumkin.`, `${g.missing} человек не дошли до конкурса. Ссылку им отправляла система, а не HR, значит, HR не мог их «отсеять». Всё равно проверьте список: кто-то мог отказаться под давлением.`)}</p>
           : <p className="text-sm text-muted-foreground">{L("Farq yo‘q.", "Расхождений нет.")}</p>}
-      </Card>
+      </Card>}
       <Card className="space-y-3 p-5">
         <p className="flex items-center gap-2 font-semibold"><Timer className="h-4 w-4 text-amber-600" />{L("Test: sahifadan chiqish va vaqt tugashi", "Тест: уходы со страницы и истёкшее время")} <Badge variant="neutral">{tested.length}</Badge></p>
         <p className="text-xs text-muted-foreground">{L("Bu verdikt emas, faqat suhbatchi uchun signal.", "Это не вердикт, а только сигнал для интервьюера.")}</p>
@@ -663,7 +689,7 @@ export function ObserverPanel({ c }: { c: SealedContest }) {
         <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4 text-red-600" />{L("Muhrdan keyingi o‘zgarishlar", "Изменения после запечатывания")} <Badge variant="neutral">{changes.length}</Badge></p>
         {changes.length === 0 ? <p className="text-sm text-muted-foreground">{L("Hozircha yo‘q.", "Пока нет.")}</p> : (
           <ul className="space-y-2 text-sm">{changes.map((x) => (
-            <li key={x.id} className="rounded-lg bg-red-50 p-3 dark:bg-red-500/10"><b>{evName(x.evaluatorId)}</b> → <span className="font-mono">{x.code}</span>: {x.change!.from} → <b>{x.change!.to}</b><br /><span className="text-muted-foreground">«{x.change!.reason}» · {fmtDateTime(x.ts)} · v{x.version} {short(x.hash)}</span></li>
+            <li key={x.id} className="rounded-lg bg-red-50 p-3 dark:bg-red-500/10"><b>{evaluatorName(c, x.evaluatorId)}</b> → <span className="font-mono">{x.code}</span>: {x.change!.from} → <b>{x.change!.to}</b><br /><span className="text-muted-foreground">«{x.change!.reason}» · {fmtDateTime(x.ts)} · v{x.version} {short(x.hash)}</span></li>
           ))}</ul>
         )}
       </Card>
@@ -672,14 +698,14 @@ export function ObserverPanel({ c }: { c: SealedContest }) {
         <p className="text-xs text-muted-foreground">{L("Bir a'zo nomzodga boshqalardan 25+ ball yuqori qo‘ygan yoki muhrlangan ballni ko‘targan.", "Один член поставил кандидату на 25+ баллов выше остальных или поднял запечатанный балл.")}</p>
         {favor.length === 0 ? <p className="text-sm text-muted-foreground">{L("Topilmadi.", "Не найдено.")}</p> : (
           <ul className="space-y-2 text-sm">{favor.map((f) => (
-            <li key={`${f.code}${f.evaluatorId}`} className="rounded-lg bg-red-50 p-3 dark:bg-red-500/10"><b>{evName(f.evaluatorId)}</b> → <span className="font-mono">{f.code}</span>: {f.own} {L("qarshi", "против")} {f.others} {L("boshqalarda", "у остальных")} (+{f.gap}){f.changedUp && <> · {L("muhrdan keyin ko‘targan", "поднял после печати")}</>}</li>
+            <li key={`${f.code}${f.evaluatorId}`} className="rounded-lg bg-red-50 p-3 dark:bg-red-500/10"><b>{evaluatorName(c, f.evaluatorId)}</b> → <span className="font-mono">{f.code}</span>: {f.own} {L("qarshi", "против")} {f.others} {L("boshqalarda", "у остальных")} (+{f.gap}){f.changedUp && <> · {L("muhrdan keyin ko‘targan", "поднял после печати")}</>}</li>
           ))}</ul>
         )}
       </Card>
       <Card className="space-y-3 p-5">
         <p className="flex items-center gap-2 font-semibold"><ShieldAlert className="h-4 w-4 text-amber-600" />{L("Manfaatlar to‘qnashuvi (avtomatik)", "Конфликт интересов (автоматически)")} <Badge variant="neutral">{coi.length}</Badge></p>
         <ul className="space-y-1.5 text-sm">{coi.map((f) => (
-          <li key={`${f.code}${f.evaluatorId}`} className="flex flex-wrap justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2"><span><b>{evName(f.evaluatorId)}</b> ↔ <span className="font-mono">{f.code}</span>: {L(f.field.uz, f.field.ru)} ({f.value})</span><span className="text-xs">{isRecused(c, f.code, f.evaluatorId) ? L("avtomatik chetlatildi", "отстранён автоматически") : L("kuzatuvda", "под наблюдением")}</span></li>
+          <li key={`${f.code}${f.evaluatorId}`} className="flex flex-wrap justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2"><span><b>{evaluatorName(c, f.evaluatorId)}</b> ↔ <span className="font-mono">{f.code}</span>: {L(f.field.uz, f.field.ru)} ({f.value})</span><span className="text-xs">{isRecused(c, f.code, f.evaluatorId) ? L("avtomatik chetlatildi", "отстранён автоматически") : L("kuzatuvda", "под наблюдением")}</span></li>
         ))}</ul>
         {coi.length === 0 && <p className="text-sm text-muted-foreground">{L("Topilmadi.", "Не найдено.")}</p>}
       </Card>
@@ -694,6 +720,81 @@ export function ObserverPanel({ c }: { c: SealedContest }) {
         {s.role === "admin" && <p className="text-xs text-muted-foreground">{L("Administrator signalni ko‘radi, lekin tasdiqlay olmaydi — buni faqat kuzatuvchi qiladi.", "Администратор видит сигналы, но подтвердить их не может — это делает только наблюдатель.")}</p>}
       </Card>
       {toast.node}
+    </div>
+  );
+}
+
+/* ───────── Live site: each role sees only its own part, no demo stepper ───────── */
+function LiveTanlov() {
+  const s = useStore();
+  const L = useL();
+  const tx = useTx();
+  const slogan = useSlogan();
+  const c = s.sealed;
+  const chain = verifyChain(c.seals);
+  const role = s.role;
+  const has = !!c.id;
+  const [tab, setTab] = useState<"contest" | "apps" | "results">("contest");
+  const head = (
+    <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+      <div>
+        {has && <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand">{tx(c.title)}</p>}
+        <h1 className="text-2xl font-semibold tracking-tight md:text-[28px]">{role === "candidate" ? (has ? tx(c.title) : L("Tanlovlar", "Конкурсы")) : slogan.title}</h1>
+        {role !== "candidate" && <p className="text-base font-medium text-brand">{slogan.sub}</p>}
+      </div>
+      {has && role !== "candidate" && (
+        <div className={cn("flex items-center gap-2 rounded-xl border px-3 py-2 text-xs", chain.ok ? "border-teal-600/30 bg-teal-50 text-teal-800 dark:bg-teal-500/10 dark:text-teal-200" : "border-red-500/40 bg-red-50 text-red-800")}>
+          <Fingerprint className="h-4 w-4" /><span>{L("Zanjir izi", "Отпечаток журнала")}: <b className="font-mono">{short(fingerprint(c))}</b><br />{chain.ok ? L(`${c.seals.length} muhr, zanjir butun`, `${c.seals.length} печатей, цепочка цела`) : L("Zanjir buzilgan!", "Цепочка нарушена!")}</span>
+        </div>
+      )}
+    </div>
+  );
+  const empty = (text: string) => <Card className="flex gap-3 p-6 text-sm"><Megaphone className="h-5 w-5 shrink-0 text-muted-foreground" /><p className="text-muted-foreground">{text}</p></Card>;
+
+  let body: React.ReactNode = null;
+  if (role === "candidate") {
+    body = !has ? empty(L("Hozircha ochiq tanlov yo‘q. Administrator tanlov e'lon qilganda, u shu yerda chiqadi.", "Открытых конкурсов пока нет. Когда администратор объявит конкурс, он появится здесь."))
+      : <CandidateLive c={c} />;
+  } else if (role === "committee") {
+    const eid = s.myEvaluatorId;
+    body = !has ? empty(L("Hozircha tanlov yo‘q.", "Конкурса пока нет."))
+      : !c.committee.length ? empty(L("Qur'a hali o‘tkazilmagan. Administrator qur'ani o‘tkazgach, komissiyaga tushsangiz, nomzodlar kodlari shu yerda chiqadi.", "Жребий ещё не проведён. Когда администратор проведёт жребий и вы попадёте в комиссию, здесь появятся коды кандидатов."))
+      : !eid || !c.committee.includes(eid) ? empty(L("Bu tanlovda qur'a sizni komissiyaga tanlamadi. Sizda baholanadigan nomzod yo‘q.", "В этом конкурсе жребий не выбрал вас в комиссию. Оценивать вам некого."))
+      : <StepCommittee c={c} />;
+  } else if (role === "admin") {
+    body = !has ? <StepAnnounce c={c} /> : (
+      <div className="space-y-5">
+        <Tabs value={tab} onChange={setTab} tabs={[{ id: "contest", label: L("Tanlov va qur'a", "Конкурс и жребий") }, { id: "apps", label: L(`Arizalar (${c.candidates.length})`, `Заявки (${c.candidates.length})`) }, { id: "results", label: L("Natijalar", "Итоги") }]} />
+        {tab === "contest" && <StepAnnounce c={c} />}
+        {tab === "apps" && <div className="grid gap-5 lg:grid-cols-2"><ApplicantsCard c={c} /></div>}
+        {tab === "results" && <StepResult c={c} />}
+      </div>
+    );
+  } else if (role === "auditor") {
+    body = !has ? empty(L("Hozircha tanlov yo‘q.", "Конкурса пока нет.")) : (
+      <div className="space-y-5"><ObserverPanel c={c} /><StepResult c={c} /></div>
+    );
+  }
+  return <div className="space-y-5">{head}{body}</div>;
+}
+
+/** Candidate on the live site: apply → test → interview invitation → own receipt. Nothing about other people. */
+function CandidateLive({ c }: { c: SealedContest }) {
+  const L = useL();
+  const { me } = useMyApplication(c);
+  const r = me ? ranking(c).find((x) => x.cand.code === me.code) : undefined;
+  return (
+    <div className="space-y-5">
+      <StepCandidate c={c} />
+      {me?.test && (
+        <Card className="space-y-3 p-5">
+          <p className="flex items-center gap-2 font-semibold"><ReceiptText className="h-4 w-4 text-brand" />{L("Mening natijam va kvitansiya", "Мой результат и квитанция")}</p>
+          {c.stage === "revealed" && r?.total != null
+            ? <p className="text-sm">{L("Yakuniy ball", "Итоговый балл")}: <b className="text-lg">{r.total}</b> ({L("test", "тест")} {r.test} · {L("suhbat", "интервью")} {r.interview ?? "—"})</p>
+            : <p className="text-sm text-muted-foreground">{L("Yakuniy natija barcha komissiya a'zolari ballni muhrlagach e'lon qilinadi.", "Итог объявят, когда все члены комиссии запечатают баллы.")}</p>}
+          <Receipt c={c} code={me.code} masked />
+        </Card>
+      )}
     </div>
   );
 }

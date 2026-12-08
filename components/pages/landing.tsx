@@ -39,7 +39,10 @@ export default function LandingPage() {
             "ARGOS автоматизировал вакансии и тест, AssessPro проверяет человека. А интервью и решение комиссии всё ещё «чёрный ящик». HALOL KADRLAR закрывает именно этот этап: мы проверяем процедуру.",
           )}</p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <Button size="lg" className="px-8 text-base" onClick={demo}>{L("Demo: 5 ekran", "Демо: 5 экранов")}<ArrowRight className="h-4 w-4" /></Button>
+            {s.live ? (<>
+              <Button size="lg" className="px-8 text-base" onClick={() => navigate("/kirish")}>{L("Kirish", "Войти")}<ArrowRight className="h-4 w-4" /></Button>
+              <Button size="lg" variant="outline" className="px-8 text-base" onClick={() => navigate("/kirish?r=1")}>{L("Nomzod sifatida ro‘yxatdan o‘tish", "Регистрация кандидата")}</Button>
+            </>) : s.ready && <Button size="lg" className="px-8 text-base" onClick={demo}>{L("Demo: 5 ekran", "Демо: 5 экранов")}<ArrowRight className="h-4 w-4" /></Button>}
           </div>
         </section>
         <section className="grid gap-4 md:grid-cols-3">

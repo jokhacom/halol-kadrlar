@@ -26,6 +26,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"login" | "register">("login");
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("r") === "1") setMode("register"); }, []);
   const [fullName, setFullName] = useState("");
 
   async function register() {
@@ -54,15 +55,15 @@ export default function LoginPage() {
           <Link href="/" className="relative"><Logo light /></Link>
           <div className="relative mt-auto max-w-md">
             <p className="text-3xl font-semibold leading-tight tracking-tight">{t("adolatli tanlov, shaffof baholash va korrupsiya xavfini erta aniqlash.")}</p>
-            <p className="mt-4 text-sm text-blue-100/70">{t("Demo hisoblar barcha to‘rt rolni sinash imkonini beradi. Barcha shaxslar va ma'lumotlar fiktiv.")}</p>
+            {!s.live && <p className="mt-4 text-sm text-blue-100/70">{t("Demo hisoblar barcha to‘rt rolni sinash imkonini beradi. Barcha shaxslar va ma'lumotlar fiktiv.")}</p>}
           </div>
         </div>
         <div className="flex flex-col px-4 py-6 sm:px-8">
           <div className="flex items-center justify-between"><div className="lg:hidden"><Logo /></div><div className="ml-auto flex"><LangSwitcher /><ThemeToggle /></div></div>
           <div className="mx-auto w-full max-w-md flex-1 py-10">
             <h1 className="text-2xl font-semibold tracking-tight">{t("Tizimga kirish")}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{t("Demo rolni tanlang yoki login va parolni kiriting.")}</p>
-            <div className="mt-6 grid gap-2 sm:grid-cols-2">
+            <p className="mt-1 text-sm text-muted-foreground">{t(s.live ? "Login va parolni kiriting. Nomzodlar o‘zi ro‘yxatdan o‘tadi; komissiya va xodimlar hisobini administrator beradi." : "Demo rolni tanlang yoki login va parolni kiriting.")}</p>
+            {!s.live && <><div className="mt-6 grid gap-2 sm:grid-cols-2">
               {DEMO.map((d) => (
                 <button key={d.username} disabled={busy} onClick={() => { setUsername(d.username); setPassword(DEMO_PASSWORD); login(d.username, DEMO_PASSWORD); }}
                   className="group flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition hover:border-brand/50 hover:shadow-md disabled:opacity-60">
@@ -71,7 +72,8 @@ export default function LoginPage() {
                 </button>
               ))}
             </div>
-            <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />{t("yoki")}<span className="h-px flex-1 bg-border" /></div>
+            <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />{t("yoki")}<span className="h-px flex-1 bg-border" /></div></>}
+            {s.live && <div className="h-6" />}
             <Card className="p-5">
               {mode === "login" ? (
                 <form onSubmit={(e) => { e.preventDefault(); login(); }} className="space-y-4">
@@ -93,9 +95,9 @@ export default function LoginPage() {
               <button type="button" className="mt-3 text-sm font-medium text-brand hover:underline" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); setPassword(""); }}>
                 {t(mode === "login" ? "Yangi nomzodmisiz? Ro‘yxatdan o‘ting" : "Hisobingiz bormi? Kirish")}
               </button>
-              <p className="mt-4 text-xs text-muted-foreground">{t("Demo loginlar")}: <span className="font-mono">auditor, komissiya, komissiya2, komissiya3, nomzod, admin</span> · {t("parol")}: <span className="font-mono">{DEMO_PASSWORD}</span></p>
+              {!s.live && <p className="mt-4 text-xs text-muted-foreground">{t("Demo loginlar")}: <span className="font-mono">auditor, komissiya, komissiya2, komissiya3, nomzod, admin</span> · {t("parol")}: <span className="font-mono">{DEMO_PASSWORD}</span></p>}
             </Card>
-            <p className={cn("mt-4 text-center text-xs text-muted-foreground")}>{t("Faqat fiktiv demo ma'lumotlar. Haqiqiy fuqarolarning shaxsiy ma'lumotlarini kiritmang.")}</p>
+            {!s.live && <p className={cn("mt-4 text-center text-xs text-muted-foreground")}>{t("Faqat fiktiv demo ma'lumotlar. Haqiqiy fuqarolarning shaxsiy ma'lumotlarini kiritmang.")}</p>}
           </div>
         </div>
       </div>
