@@ -40,6 +40,10 @@ export function toCyrillic(text: string): string {
 }
 
 const RU: Record<string, string> = {
+  "Mening profilim": "Мой профиль",
+  Superadministrator: "Суперадминистратор",
+  "Rol sifatida ko‘rish": "Смотреть как роль",
+  "ali yoki ali@pochta.uz": "ali или ali@pochta.uz",
   "Umumiy baza": "Общая база",
   "Ma'lumotlar Supabase bazasida saqlanadi va barcha qurilmalarda ko‘rinadi.": "Данные хранятся в базе Supabase и видны на всех устройствах.",
   "Hisob umumiy bazada saqlanadi: istalgan qurilmadan kira olasiz.": "Аккаунт хранится в общей базе: входить можно с любого устройства.",

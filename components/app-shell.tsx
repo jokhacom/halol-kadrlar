@@ -30,6 +30,7 @@ export const NAV: { href: string; label: string; icon: typeof Gauge; perm: Permi
   { href: "/shaffoflik", label: "Shaffoflik tarixi", icon: History, perm: "audit:view", group: "Shaffoflik" },
   { href: "/hisobotlar", label: "Hisobotlar", icon: BarChart3, perm: "reports:view", group: "Shaffoflik" },
   { href: "/sozlamalar", label: "Sozlamalar", icon: Settings, perm: "settings:manage", group: "Tizim" },
+  { href: "/profil", label: "Mening profilim", icon: UserRound, perm: "profile:edit", group: "Asosiy" },
 ];
 
 export function Logo({ light, compact }: { light?: boolean; compact?: boolean }) {
@@ -108,7 +109,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const routeKey = Object.keys(ROUTE_PERMISSION).find((r) => path === r || path.startsWith(r + "/"));
   const needed = routeKey ? ROUTE_PERMISSION[routeKey] : undefined;
-  const allowed = !needed || can(role, needed);
+  const allowed = !needed || store.allows(needed);
 
   useEffect(() => {
     if (store.ready && !store.user) navigate("/kirish");
@@ -121,7 +122,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!store.ready || !store.user) {
     return <div className="grid min-h-screen place-items-center"><Activity className="h-6 w-6 animate-pulse text-brand" /></div>;
   }
-  const items = NAV.filter((n) => can(role, n.perm));
+  const items = NAV.filter((n) => store.allows(n.perm));
   const groups = [...new Set(items.map((i) => i.group))];
 
   const renderGroup = (g: string) => (
@@ -188,10 +189,16 @@ export function AppShell({ children }: { children: ReactNode }) {
               <LangSwitcher />
               <ThemeToggle />
               <div className="mx-2 hidden h-6 w-px bg-border sm:block" />
-              <div className="hidden text-right sm:block">
+              {store.superadmin && (
+                <select aria-label={t("Rol sifatida ko‘rish")} title={t("Rol sifatida ko‘rish")} value={store.viewAs} onChange={(e) => store.setViewAs(e.target.value as typeof store.viewAs)}
+                  className="h-8 rounded-lg border border-border bg-background px-2 text-xs">
+                  {(["admin", "committee", "auditor", "candidate"] as const).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}
+                </select>
+              )}
+              <Link href="/profil" className="hidden rounded-lg px-1 text-right hover:bg-muted sm:block" title={t("Mening profilim")}>
                 <div className="text-sm font-medium leading-tight">{store.user.fullName}</div>
-                <div className="text-[11px] text-muted-foreground">{t(ROLE_LABEL[store.user.role])}</div>
-              </div>
+                <div className="text-[11px] text-muted-foreground">{store.superadmin ? t("Superadministrator") : t(ROLE_LABEL[store.user.role])}</div>
+              </Link>
               <Button variant="ghost" size="icon" onClick={() => { store.logout(); navigate("/kirish"); }} aria-label={t("Chiqish")} title={t("Chiqish")}><LogOut className="h-4 w-4" /></Button>
             </div>
           </header>

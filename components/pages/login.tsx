@@ -75,7 +75,7 @@ export default function LoginPage() {
             <Card className="p-5">
               {mode === "login" ? (
                 <form onSubmit={(e) => { e.preventDefault(); login(); }} className="space-y-4">
-                  <div><Label htmlFor="u">{t("Login")}</Label><Input id="u" autoComplete="username" value={username} maxLength={40} onChange={(e) => setUsername(e.target.value)} /></div>
+                  <div><Label htmlFor="u">{t("Login")}</Label><Input id="u" autoComplete="username" value={username} maxLength={80} onChange={(e) => setUsername(e.target.value)} /></div>
                   <div><Label htmlFor="p">{t("Parol")}</Label><Input id="p" type="password" autoComplete="current-password" value={password} maxLength={128} onChange={(e) => setPassword(e.target.value)} /></div>
                   {error && <p className="rounded-lg bg-red-50 p-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300" role="alert">{error}</p>}
                   <Button type="submit" className="w-full" disabled={busy || !username || !password}><KeyRound className="h-4 w-4" />{t("Kirish")}</Button>
@@ -83,7 +83,7 @@ export default function LoginPage() {
               ) : (
                 <form onSubmit={(e) => { e.preventDefault(); register(); }} className="space-y-4">
                   <div><Label htmlFor="fn">{t("F.I.Sh.")}</Label><Input id="fn" value={fullName} maxLength={80} onChange={(e) => setFullName(e.target.value)} placeholder="Ali Valiyev" /></div>
-                  <div><Label htmlFor="ru">{t("Login")}</Label><Input id="ru" autoComplete="username" value={username} maxLength={30} onChange={(e) => setUsername(e.target.value)} placeholder="ali" /></div>
+                  <div><Label htmlFor="ru">{t("Login")}</Label><Input id="ru" autoComplete="username" value={username} maxLength={80} onChange={(e) => setUsername(e.target.value)} placeholder={t("ali yoki ali@pochta.uz")} /></div>
                   <div><Label htmlFor="rp">{t("Parol")} <span className="text-xs font-normal text-muted-foreground">({t("kamida 6 belgi")})</span></Label><Input id="rp" type="password" autoComplete="new-password" value={password} maxLength={128} onChange={(e) => setPassword(e.target.value)} /></div>
                   {error && <p className="rounded-lg bg-red-50 p-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300" role="alert">{error}</p>}
                   <Button type="submit" className="w-full" disabled={busy || !fullName || !username || !password}><UserPlus className="h-4 w-4" />{t("Nomzod sifatida ro‘yxatdan o‘tish")}</Button>
