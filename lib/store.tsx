@@ -15,6 +15,8 @@ import type {
 } from "./types";
 
 const KEY = "hk-state-v8";
+/** The single superadmin's user record. Its e-mail/password are checked by the server (env), never stored here. */
+export const SUPERADMIN_ID = "U-SUPER";
 const STATIC_PREVIEW = process.env.NEXT_PUBLIC_STATIC_PREVIEW === "1";
 export const DEMO_PASSWORD = "Demo2026!";
 
@@ -137,11 +139,17 @@ interface StoreApi extends PersistState {
   ackAlert: (id: string) => ActionResult;
   // Sealed competition
   myEvaluatorId: string | null;
+  /** login is an @javokhir.com address: every permission, can view the site as any role */
+  superadmin: boolean;
+  viewAs: Role;
+  setViewAs: (r: Role) => void;
   createSealed: (args: { titleRu: string; titleUz: string; questionIds: string[]; custom?: InterviewQ[] }) => ActionResult;
   drawSealed: () => ActionResult;
   importHh: (n?: number) => ActionResult & { count?: number };
   registerSealed: (args: { fullName: string; district: string; employer: string; contact?: string }) => ActionResult & { code?: string };
   scheduleInterview: (code: string, atIso: string, link?: string) => ActionResult;
+  updateProfile: (args: { fullName: string; phone: string; email: string }) => ActionResult;
+  changePassword: (oldPassword: string, newPassword: string) => Promise<ActionResult>;
   markInviteSent: (code: string, via: "SMS" | "e-mail") => ActionResult;
   submitSealedTest: (code: string, correct: number, total: number, durationSec: number, meta?: { tabLeaves: number; timeouts: number; perQuestionSec: number }) => ActionResult & { score?: number };
   sealInterview: (code: string, answers: number[]) => ActionResult & { hash?: string };
@@ -317,8 +325,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [state, ready]);
 
   const user = state.data.users.find((u) => u.id === state.sessionUserId && u.active) ?? null;
-  const role = user?.role ?? null;
-  const allows = useCallback((p: Permission) => can(role, p), [role]);
+  // Superadmin: every account whose login is an @javokhir.com address. Has every permission and can look at the site as any role.
+  // Superadmin: the one account verified by the server (/api/auth/superadmin). The flag is kept per device, not in the shared data.
+  const [saVerified, setSaVerified] = useState(false);
+  useEffect(() => {
+    if (STATIC_PREVIEW) return;
+    fetch("/api/auth/superadmin", { cache: "no-store" }).then((r) => r.json()).then((b) => setSaVerified(!!b.superadmin)).catch(() => {});
+  }, []);
+  const superadmin = saVerified && user?.id === SUPERADMIN_ID;
+  const [viewAs, setViewAsState] = useState<Role>("admin");
+  useEffect(() => { try { const v = localStorage.getItem("hk-viewas") as Role | null; if (v && ["admin", "committee", "auditor", "candidate"].includes(v)) setViewAsState(v); } catch {} }, []);
+  const setViewAs = useCallback((r: Role) => { setViewAsState(r); try { localStorage.setItem("hk-viewas", r); } catch {} }, []);
+  const role: Role | null = user ? (superadmin ? viewAs : user.role) : null;
+  const canDo = (p: Permission) => superadmin || can(role, p);
+  const allows = useCallback((p: Permission) => superadmin || can(role, p), [role, superadmin]);
+  const evaluatorOf = (u: User | null) => (!u ? undefined : USER_EVALUATOR[u.id] ?? (superadmin ? (stateRef.current.sealed.committee[0] ?? "E01") : undefined));
 
   const mutate = useCallback((fn: Mutation) => {
     setState((s) => fn(s));
@@ -386,6 +407,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     alerts,
     allows,
     async login(username, password) {
+      if (!STATIC_PREVIEW && username.includes("@")) {
+        const res = await fetch("/api/auth/superadmin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: username, password }) }).catch(() => null);
+        if (res?.status === 200) {
+          setSaVerified(true);
+          const ts = now();
+          mutate((s) => {
+            const exists = s.data.users.some((x) => x.id === SUPERADMIN_ID);
+            const users = exists ? s.data.users.map((x) => (x.id === SUPERADMIN_ID ? { ...x, active: true, role: "admin" as Role } : x))
+              : [...s.data.users, { id: SUPERADMIN_ID, username: "superadmin", fullName: "Superadministrator", role: "admin" as Role, active: true }];
+            return appendAudit({ ...s, sessionUserId: SUPERADMIN_ID, data: { ...s.data, users } }, [{ ts, actorId: SUPERADMIN_ID, actorName: "Superadministrator", role: "admin", action: "LOGIN", newValue: "superadmin" }]);
+          });
+          return { ok: true };
+        }
+        if (res?.status === 429) return { ok: false, error: "Juda ko‘p urinish. 15 daqiqadan keyin qayta urining." };
+      }
       const u = stateRef.current.data.users.find((x) => x.username === username.trim().toLowerCase());
       // Self-registered demo accounts exist only in this browser: verify locally.
       if (u?.selfRegistered) {
@@ -401,14 +437,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (res.status === 200) serverOk = true;
         else if (res.status === 401 || res.status === 400 || res.status === 429) serverOk = false;
       } catch { serverOk = null; }
-      const demoOk = !!u && u.active && password === DEMO_PASSWORD;
+      const demoOk = !!u && u.id !== SUPERADMIN_ID && u.active && password === DEMO_PASSWORD;
       const ok = serverOk ?? demoOk;
       if (!ok || !u) return { ok: false, error: "Login yoki parol noto‘g‘ri." };
       mutate((s) => appendAudit({ ...s, sessionUserId: u.id, serverMode: serverOk === true }, [{ ts: now(), actorId: u.id, actorName: u.fullName, role: u.role, action: "LOGIN", newValue: serverOk ? "server" : "demo" }]));
       return { ok: true };
     },
     logout() {
-      if (!STATIC_PREVIEW) fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+      if (!STATIC_PREVIEW) { fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); fetch("/api/auth/superadmin", { method: "DELETE" }).catch(() => {}); }
+      setSaVerified(false);
       mutate((s) => ({ ...s, sessionUserId: null }));
     },
     logAccess(resource, allowed) {
@@ -424,7 +461,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!comp || !cand) return deny("Ma'lumot topilmadi.");
       const isSim = !!comp.simulated;
       if (!isSim) {
-        if (!can(role, "evaluate") || user?.evaluatorId !== evaluatorId || !comp.committee.includes(evaluatorId)) return deny("Siz ushbu tanlov komissiyasi a'zosi emassiz.");
+        if (!canDo("evaluate") || user?.evaluatorId !== evaluatorId || !comp.committee.includes(evaluatorId)) return deny("Siz ushbu tanlov komissiyasi a'zosi emassiz.");
       }
       if (criteriaScores.some((x) => !Number.isFinite(x) || x < 0 || x > 100)) return deny("Ballar 0–100 oralig‘ida bo‘lishi kerak.");
       if (comment.length > 1000) return deny("Izoh 1000 belgidan oshmasligi kerak.");
@@ -455,7 +492,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const cand = s.data.candidates.find((c) => c.id === candidateId);
       const comp = s.data.competitions.find((c) => c.id === cand?.competitionId);
       if (!cand || !comp) return deny("Ma'lumot topilmadi.");
-      if (!comp.simulated && !can(role, "settings:manage")) return deny();
+      if (!comp.simulated && !canDo("settings:manage")) return deny();
       if (!Number.isFinite(value) || value < 0 || value > 100) return deny("Ball 0–100 oralig‘ida bo‘lishi kerak.");
       if (!comp.simulated && field === "test" && cand.testMeta?.finishedAt) {
         // Automatically scored test: nobody can change it by hand. The attempt itself is logged and sent to the observer.
@@ -479,7 +516,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     declareCOI(d) {
       const comp = stateRef.current.data.competitions.find((c) => c.id === d.competitionId);
       if (!comp) return deny("Tanlov topilmadi.");
-      if (!comp.simulated && (!can(role, "coi:declare") || user?.evaluatorId !== d.evaluatorId)) return deny();
+      if (!comp.simulated && (!canDo("coi:declare") || user?.evaluatorId !== d.evaluatorId)) return deny();
       if (!d.relation.trim() || d.relation.length > 200) return deny("Munosabat turini kiriting (200 belgigacha).");
       const decl: COIDeclaration = { ...d, id: `MT-${Date.now().toString(36).toUpperCase()}`, declaredAt: now(), source: "self" };
       const a = actor();
@@ -495,7 +532,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     finalize(competitionId) {
       const comp = stateRef.current.data.competitions.find((c) => c.id === competitionId);
       if (!comp) return deny("Tanlov topilmadi.");
-      if (!comp.simulated && !(can(role, "evaluate") && comp.committee[0] === user?.evaluatorId)) return deny("Faqat komissiya raisi baholashni yakunlay oladi.");
+      if (!comp.simulated && !(canDo("evaluate") && comp.committee[0] === user?.evaluatorId)) return deny("Faqat komissiya raisi baholashni yakunlay oladi.");
       const a = actor();
       mutate((st) => appendAudit({ ...st, data: { ...st.data, competitions: st.data.competitions.map((c) => (c.id === competitionId ? { ...c, finalized: true, finalizedAt: now(), stage: "Yakunlangan" } : c)) } }, [{ ...a, ts: now(), action: "EVALUATIONS_FINALIZED", competitionId, newValue: "Yakunlandi" }]));
       return { ok: true, message: "Baholash yakunlandi. Endi har qanday o‘zgarish asos bilan audit jurnaliga yoziladi." };
@@ -508,7 +545,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     createCase(alertKey, auditorName) {
-      if (!can(role, "cases:manage")) return deny();
+      if (!canDo("cases:manage")) return deny();
       const s = stateRef.current;
       const existing = s.data.cases.find((c) => c.alertKey === alertKey);
       if (existing) return { ok: true, caseId: existing.id };
@@ -520,7 +557,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true, caseId: id };
     },
     setCaseStatus(caseId, status, note) {
-      if (!can(role, "cases:manage")) return deny("Holatni faqat auditor o‘zgartira oladi (vazifalar taqsimoti).");
+      if (!canDo("cases:manage")) return deny("Holatni faqat auditor o‘zgartira oladi (vazifalar taqsimoti).");
       const cs = stateRef.current.data.cases.find((c) => c.id === caseId);
       if (!cs) return deny("Ish topilmadi.");
       if ((status === "Yakunlandi" || status === "Xavf tasdiqlanmadi") && !(note && note.trim().length >= 15)) return deny("Yakuniy xulosa uchun kamida 15 belgidan iborat asos yozing.");
@@ -540,7 +577,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     addCaseNote(caseId, text, kind = "note") {
-      if (!can(role, "cases:manage")) return deny();
+      if (!canDo("cases:manage")) return deny();
       const cs = stateRef.current.data.cases.find((c) => c.id === caseId);
       if (!cs) return deny("Ish topilmadi.");
       const clean = text.trim();
@@ -554,7 +591,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     submitAppeal(candidateId, text) {
       const owned = stateRef.current.data.candidates.find((c) => c.id === candidateId && (c.id === user?.candidateId || (!!user && c.userId === user.id)));
-      if (!can(role, "appeal:submit") || !owned) return deny();
+      if (!canDo("appeal:submit") || !owned) return deny();
       const clean = text.trim();
       if (clean.length < 20 || clean.length > 2000) return deny("Apellyatsiya matni 20–2000 belgi bo‘lishi kerak.");
       const cand = stateRef.current.data.candidates.find((c) => c.id === candidateId)!;
@@ -564,7 +601,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true, message: "Apellyatsiya yuborildi." };
     },
     updateAppeal(candidateId, appealId, status, response) {
-      if (!can(role, "appeal:review")) return deny();
+      if (!canDo("appeal:review")) return deny();
       const cand = stateRef.current.data.candidates.find((c) => c.id === candidateId);
       if (!cand) return deny("Nomzod topilmadi.");
       const a = actor();
@@ -572,13 +609,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     updateRiskConfig(cfg) {
-      if (!can(role, "risk:configure")) return deny("Qoidalarni faqat administrator sozlay oladi.");
+      if (!canDo("risk:configure")) return deny("Qoidalarni faqat administrator sozlay oladi.");
       const a = actor();
       mutate((st) => appendAudit({ ...st, riskConfig: cfg }, [{ ...a, ts: now(), action: "RULES_UPDATED", field: "Xavf qoidalari", oldValue: JSON.stringify(st.riskConfig).slice(0, 120), newValue: JSON.stringify(cfg).slice(0, 120) }]));
       return { ok: true, message: "Qoidalar yangilandi va audit jurnaliga yozildi." };
     },
     updateTemplate(t) {
-      if (!can(role, "settings:manage")) return deny();
+      if (!canDo("settings:manage")) return deny();
       const total = t.weights.test + t.weights.practical + t.weights.interview;
       if (total !== 100) return deny("Vaznlar yig‘indisi 100% bo‘lishi kerak.");
       const a = actor();
@@ -588,7 +625,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     updateCompetitionWeights(competitionId, w, reason) {
       const comp = stateRef.current.data.competitions.find((c) => c.id === competitionId);
       if (!comp) return deny("Tanlov topilmadi.");
-      if (!comp.simulated && !can(role, "settings:manage")) return deny();
+      if (!comp.simulated && !canDo("settings:manage")) return deny();
       if (w.test + w.practical + w.interview !== 100) return deny("Vaznlar yig‘indisi 100% bo‘lishi kerak.");
       const started = new Date(comp.applicationsOpenedAt) <= new Date();
       if (started && !(reason && reason.trim().length >= 10)) return deny("Arizalar qabuli boshlangan. Mezonni o‘zgartirish uchun asos kiriting — o‘zgarish xavf tahliliga tushadi.");
@@ -598,7 +635,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     setUserRole(userId, newRole) {
-      if (!can(role, "settings:manage")) return deny();
+      if (!canDo("settings:manage")) return deny();
       if (userId === user?.id) return deny("O‘z rolingizni o‘zgartira olmaysiz.");
       const u = stateRef.current.data.users.find((x) => x.id === userId)!;
       const a = actor();
@@ -606,7 +643,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     toggleUser(userId) {
-      if (!can(role, "settings:manage")) return deny();
+      if (!canDo("settings:manage")) return deny();
       if (userId === user?.id) return deny("O‘z hisobingizni bloklay olmaysiz.");
       const u = stateRef.current.data.users.find((x) => x.id === userId)!;
       const a = actor();
@@ -614,13 +651,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     updateRetention(r) {
-      if (!can(role, "settings:manage")) return deny();
+      if (!canDo("settings:manage")) return deny();
       const a = actor();
       mutate((st) => appendAudit({ ...st, retention: r }, [{ ...a, ts: now(), action: "TEMPLATE_UPDATED", field: "Saqlash muddatlari", newValue: `Shaxsiy: ${r.personalDataDays} kun; audit: ${r.auditYears} yil; kirish jurnali: ${r.accessLogDays} kun` }]));
       return { ok: true };
     },
     anonymizeExpired() {
-      if (!can(role, "settings:manage")) return deny();
+      if (!canDo("settings:manage")) return deny();
       const s = stateRef.current;
       const limit = Date.now() - s.retention.personalDataDays * 86400000;
       const expiredComps = new Set(s.data.competitions.filter((c) => c.finalized && c.finalizedAt && new Date(c.finalizedAt).getTime() < limit).map((c) => c.id));
@@ -689,9 +726,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const name = fullName.trim().replace(/\s+/g, " ");
       const login = username.trim().toLowerCase();
       if (name.length < 5 || name.length > 80) return deny("F.I.Sh. 5–80 belgi bo‘lishi kerak.");
-      if (!/^[a-z0-9_.-]{3,30}$/.test(login)) return deny("Login 3–30 belgi: lotin harflari, raqamlar, _ . -");
+      if (!/^[a-z0-9_.-]{3,30}$/.test(login) && !/^[a-z0-9_.+-]{1,40}@[a-z0-9.-]+\.[a-z]{2,}$/.test(login)) return deny("Login 3–30 belgi (lotin harflari, raqamlar, _ . -) yoki e-mail.");
       if (password.length < 6 || password.length > 128) return deny("Parol kamida 6 belgi bo‘lishi kerak.");
-      if (stateRef.current.data.users.some((x) => x.username === login)) return deny("Bu login band.");
+      if (login === "superadmin" || stateRef.current.data.users.some((x) => x.username === login)) return deny("Bu login band.");
       const hash = await hashLocalPassword(login, password);
       const u: User = { id: `U-${Date.now().toString(36).toUpperCase()}`, username: login, fullName: name, role: "candidate", active: true, selfRegistered: true, localPasswordHash: hash };
       mutate((st) => appendAudit({ ...st, sessionUserId: u.id, data: { ...st.data, users: [...st.data.users, u] } }, [
@@ -702,7 +739,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     createCompetition(input) {
-      if (!can(role, "settings:manage")) return deny("Tanlovni faqat administrator e'lon qila oladi.");
+      if (!canDo("settings:manage")) return deny("Tanlovni faqat administrator e'lon qila oladi.");
       const title = input.title.trim();
       const position = input.position.trim();
       if (title.length < 5 || title.length > 160) return deny("Tanlov nomi 5–160 belgi bo‘lishi kerak.");
@@ -732,7 +769,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     setCompetitionStage(competitionId, stage) {
-      if (!can(role, "settings:manage")) return deny();
+      if (!canDo("settings:manage")) return deny();
       const comp = stateRef.current.data.competitions.find((c) => c.id === competitionId);
       if (!comp || !comp.live) return deny("Tanlov topilmadi.");
       if (comp.finalized) return deny("Tanlov yakunlangan.");
@@ -745,7 +782,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     applyToCompetition(competitionId, info) {
-      if (!user || !can(role, "own_application:view")) return deny("Ariza topshirish uchun nomzod sifatida kiring.");
+      if (!user || !canDo("own_application:view")) return deny("Ariza topshirish uchun nomzod sifatida kiring.");
       const s = stateRef.current;
       const comp = s.data.competitions.find((c) => c.id === competitionId);
       if (!comp || !comp.live) return deny("Tanlov topilmadi.");
@@ -767,7 +804,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     startTest(candidateId) {
       const cand = stateRef.current.data.candidates.find((c) => c.id === candidateId && !!user && (c.userId === user.id || c.id === user.candidateId));
-      if (!cand || !can(role, "own_application:view")) return deny();
+      if (!cand || !canDo("own_application:view")) return deny();
       const comp = stateRef.current.data.competitions.find((c) => c.id === cand.competitionId);
       if (!comp?.live) return deny("Bu tanlovda onlayn test nazarda tutilmagan.");
       if (comp.finalized || comp.stage === "Suhbat" || comp.stage === "Yakunlangan") return deny("Test bosqichi yakunlangan.");
@@ -797,7 +834,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     activeMethodology: [DEFAULT_METHODOLOGY, ...state.methodologies].find((m) => m.id === state.activeMethodologyId) ?? DEFAULT_METHODOLOGY,
 
     saveMethodology(m, reason) {
-      if (!can(role, "methods:manage")) return deny("Metodikani faqat administrator o‘zgartira oladi.");
+      if (!canDo("methods:manage")) return deny("Metodikani faqat administrator o‘zgartira oladi.");
       if (m.builtIn) return deny("O‘rnatilgan metodikani o‘zgartirib bo‘lmaydi — nusxa oling.");
       if (!m.title.ru.trim() && !m.title.uz.trim()) return deny("Nomini kiriting.");
       if (m.items.length < 3) return deny("Kamida 3 ta savol kerak.");
@@ -815,7 +852,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true, id };
     },
     deleteMethodology(id, reason) {
-      if (!can(role, "methods:manage")) return deny();
+      if (!canDo("methods:manage")) return deny();
       const m = stateRef.current.methodologies.find((x) => x.id === id);
       if (!m) return deny("Metodika topilmadi.");
       if (stateRef.current.activeMethodologyId === id) return deny("Faol metodikani o‘chirib bo‘lmaydi.");
@@ -825,7 +862,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     setActiveMethodology(id, reason) {
-      if (!can(role, "methods:manage")) return deny();
+      if (!canDo("methods:manage")) return deny();
       const all = [DEFAULT_METHODOLOGY, ...stateRef.current.methodologies];
       const m = all.find((x) => x.id === id);
       if (!m) return deny("Metodika topilmadi.");
@@ -836,7 +873,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     ackAlert(id) {
-      if (!can(role, "observer:ack")) return deny("Signalni faqat mustaqil kuzatuvchi (auditor) tasdiqlay oladi.");
+      if (!canDo("observer:ack")) return deny("Signalni faqat mustaqil kuzatuvchi (auditor) tasdiqlay oladi.");
       const al = stateRef.current.observerAlerts.find((x) => x.id === id);
       if (!al || al.ackAt) return { ok: true };
       const a = actor();
@@ -845,9 +882,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
 
-    myEvaluatorId: user ? USER_EVALUATOR[user.id] ?? null : null,
+    myEvaluatorId: evaluatorOf(user) ?? null,
+    superadmin,
+    viewAs,
+    setViewAs,
     createSealed({ titleRu, titleUz, questionIds, custom = [] }) {
-      if (!can(role, "settings:manage")) return deny("Tanlovni faqat administrator e'lon qiladi.");
+      if (!canDo("settings:manage")) return deny("Tanlovni faqat administrator e'lon qiladi.");
       if (questionIds.length + custom.length < 3) return deny("Kamida 3 ta savol tanlang.");
       const ts = now();
       const id = `HT-${Date.now().toString(36).toUpperCase()}`;
@@ -863,7 +903,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     drawSealed() {
-      if (!can(role, "settings:manage")) return deny("Qur'ani faqat administrator boshlaydi.");
+      if (!canDo("settings:manage")) return deny("Qur'ani faqat administrator boshlaydi.");
       const c = stateRef.current.sealed;
       if (c.committee.length) return deny("Qur'a allaqachon o‘tkazilgan.");
       const ts = now();
@@ -873,7 +913,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     importHh(n = 4) {
-      if (!can(role, "settings:manage")) return deny("Faqat administrator.");
+      if (!canDo("settings:manage")) return deny("Faqat administrator.");
       const c = stateRef.current.sealed;
       if (c.stage === "revealed") return deny("Tanlov yakunlangan.");
       const ts = now();
@@ -892,7 +932,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (c.stage === "revealed") return deny("Tanlov yakunlangan.");
       const code = newApplicationCode(c.id, c.candidates.map((x) => x.code));
       const ts = now();
-      const ct = (contact ?? "").trim();
+      const ct = (contact ?? "").trim() || user?.phone || user?.email || "";
       if (ct && !/^\+?[0-9 ()-]{7,20}$/.test(ct) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ct)) return deny("Telefon yoki e-mailni to‘g‘ri kiriting.");
       const cand = { code, fullName: name, surname: name.split(" ")[1] ?? "", district: district.trim(), employer: employer.trim(), userId: user?.id, registeredAt: ts, ...(ct ? { contact: ct } : {}) };
       const a = actor();
@@ -911,7 +951,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     sealInterview(code, answers) {
       const c = stateRef.current.sealed;
-      const eid = user ? USER_EVALUATOR[user.id] : undefined;
+      const eid = evaluatorOf(user);
       if (!eid || !c.committee.includes(eid)) return deny("Siz ushbu tanlov komissiyasiga qur'a bilan tushmagansiz.");
       if (c.stage === "revealed") return deny("Natijalar e'lon qilingan.");
       if (isRecused(c, code, eid)) return deny("Tizim sizni bu kod bo‘yicha manfaatlar to‘qnashuvi sababli chetlatdi.");
@@ -925,7 +965,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     changeSeal(code, answers, reason) {
       const c = stateRef.current.sealed;
-      const eid = user ? USER_EVALUATOR[user.id] : undefined;
+      const eid = evaluatorOf(user);
       if (!eid || !c.committee.includes(eid)) return deny();
       if (reason.trim().length < 10) return deny("Muhrlangan ballni o‘zgartirish uchun kamida 10 belgidan iborat sabab yozing.");
       const old = [...c.seals].reverse().find((s) => s.code === code && s.evaluatorId === eid);
@@ -941,8 +981,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     scheduleInterview(code, atIso, link) {
       const c = stateRef.current.sealed;
-      const eid = user ? USER_EVALUATOR[user.id] : undefined;
-      if (!(role === "admin" || (eid && c.committee.includes(eid)))) return deny("Vaqtni komissiya a'zosi yoki administrator belgilaydi.");
+      const eid = evaluatorOf(user);
+      if (!(canDo("settings:manage") || (eid && c.committee.includes(eid)))) return deny("Vaqtni komissiya a'zosi yoki administrator belgilaydi.");
       const cand = c.candidates.find((x) => x.code === code);
       if (!cand) return deny("Kod topilmadi.");
       if (c.stage === "revealed") return deny("Tanlov yakunlangan.");
@@ -959,8 +999,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ]));
       return { ok: true, message: "Suhbat vaqti belgilandi." };
     },
+    updateProfile({ fullName, phone, email }) {
+      if (!user) return deny("Avval tizimga kiring.");
+      const name = fullName.trim().replace(/\s+/g, " ");
+      const ph = phone.trim();
+      const em = email.trim().toLowerCase();
+      if (name.length < 5 || name.length > 80) return deny("F.I.Sh. 5–80 belgi bo‘lishi kerak.");
+      if (ph && !/^\+?[0-9 ()-]{7,20}$/.test(ph)) return deny("Telefon raqamini to‘g‘ri kiriting.");
+      if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return deny("E-mailni to‘g‘ri kiriting.");
+      const contact = ph || em || undefined;
+      const changed = [name !== user.fullName && "F.I.Sh.", ph !== (user.phone ?? "") && "telefon", em !== (user.email ?? "") && "e-mail"].filter(Boolean).join(", ");
+      if (!changed) return { ok: true, message: "O‘zgarish yo‘q." };
+      const a = actor();
+      const uid = user.id;
+      mutate((st) => appendAudit({
+        ...st,
+        data: {
+          ...st.data,
+          users: st.data.users.map((u) => (u.id === uid ? { ...u, fullName: name, phone: ph || undefined, email: em || undefined } : u)),
+          candidates: st.data.candidates.map((c) => (c.userId === uid ? { ...c, fullName: name, phone: ph || c.phone } : c)),
+        },
+        // the candidate's applications in the sealed contest follow the profile (name stays hidden from the committee)
+        sealed: { ...st.sealed, candidates: st.sealed.candidates.map((c) => (c.userId === uid ? { ...c, fullName: name, surname: name.split(" ")[1] ?? "", ...(contact ? { contact } : {}) } : c)) },
+      }, [{ ...a, actorName: name, ts: now(), action: "PROFILE_UPDATED", field: user.username, newValue: changed }]));
+      return { ok: true, message: "Saqlandi." };
+    },
+    async changePassword(oldPassword, newPassword) {
+      if (!user) return deny("Avval tizimga kiring.");
+      if (!user.selfRegistered) return deny("Demo hisoblarning paroli o‘zgartirilmaydi.");
+      if (newPassword.length < 6 || newPassword.length > 128) return deny("Yangi parol kamida 6 belgi bo‘lishi kerak.");
+      if (user.localPasswordHash !== (await hashLocalPassword(user.username, oldPassword))) return deny("Joriy parol noto‘g‘ri.");
+      const hash = await hashLocalPassword(user.username, newPassword);
+      const a = actor();
+      const uid = user.id;
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, users: st.data.users.map((u) => (u.id === uid ? { ...u, localPasswordHash: hash } : u)) } }, [{ ...a, ts: now(), action: "PROFILE_UPDATED", field: user.username, newValue: "parol" }]));
+      return { ok: true, message: "Parol o‘zgartirildi." };
+    },
     markInviteSent(code, via) {
-      if (role !== "admin") return deny("Faqat administrator.");
+      if (!canDo("settings:manage")) return deny("Faqat administrator.");
       const c = stateRef.current.sealed;
       const cand = c.candidates.find((x) => x.code === code);
       if (!cand?.interview) return deny("Avval suhbat vaqtini belgilang.");
@@ -972,7 +1048,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     revealSealed() {
-      if (!can(role, "settings:manage")) return deny("Ismlarni faqat administrator ochadi.");
+      if (!canDo("settings:manage")) return deny("Ismlarni faqat administrator ochadi.");
       const c = stateRef.current.sealed;
       const missing = c.candidates.filter((cand) => c.committee.filter((e) => !isRecused(c, cand.code, e)).some((e) => !c.seals.some((s) => s.code === cand.code && s.evaluatorId === e)));
       if (missing.length) return deny(`Hali muhrlanmagan baholar bor: ${missing.map((m) => m.code).join(", ")}`);
@@ -984,7 +1060,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     resetSealed() { mutate((st) => ({ ...st, sealed: demoContest() })); },
 
     importCompetition(draft) {
-      if (!can(role, "cases:manage") && !can(role, "settings:manage")) return deny();
+      if (!canDo("cases:manage") && !canDo("settings:manage")) return deny();
       if (!draft.rows.length) return deny("Kamida bitta nomzod qatori kerak.");
       if (draft.rows.length > 200) return deny("200 tadan ko‘p qator bo‘lmasin.");
       const n = stateRef.current.data.competitions.filter((c) => c.source === "argos").length + 1;
@@ -1001,7 +1077,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     submitTest(candidateId, answers, tabSwitches, timedOut) {
       const cand = stateRef.current.data.candidates.find((c) => c.id === candidateId && !!user && (c.userId === user.id || c.id === user.candidateId));
-      if (!cand || !can(role, "own_application:view")) return deny();
+      if (!cand || !canDo("own_application:view")) return deny();
       const m = cand.testMeta;
       if (!m) return deny("Test boshlanmagan.");
       if (m.finishedAt) return deny("Test allaqachon topshirilgan.");

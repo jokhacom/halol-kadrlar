@@ -21,7 +21,7 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   USER_REGISTERED: "Ro‘yxatdan o‘tdi", APPLICATION_SUBMITTED: "Ariza topshirildi", TEST_STARTED: "Test boshlandi",
   TEST_SUBMITTED: "Test topshirildi", STAGE_CHANGED: "Tanlov bosqichi o‘zgardi", DATA_IMPORTED: "Ma'lumot import qilindi", ASSESSMENT_SUBMITTED: "Halollik bahosi topshirildi",
   METHOD_SAVED: "Metodika o‘zgartirildi", METHOD_ACTIVATED: "Faol metodika almashtirildi", METHOD_DELETED: "Metodika o‘chirildi",
-  MANUAL_EDIT_BLOCKED: "Qo‘lda o‘zgartirish bloklandi", ALERT_ACKNOWLEDGED: "Kuzatuvchi signalni ko‘rdi", COMMITTEE_DRAWN: "Komissiya qur'a bilan tanlandi", INVITES_SENT: "Tizim tanlov havolasini yubordi", INTERVIEW_SCHEDULED: "Suhbat vaqti belgilandi",
+  MANUAL_EDIT_BLOCKED: "Qo‘lda o‘zgartirish bloklandi", ALERT_ACKNOWLEDGED: "Kuzatuvchi signalni ko‘rdi", COMMITTEE_DRAWN: "Komissiya qur'a bilan tanlandi", INVITES_SENT: "Tizim tanlov havolasini yubordi", INTERVIEW_SCHEDULED: "Suhbat vaqti belgilandi", PROFILE_UPDATED: "Profil ma'lumotlari o‘zgartirildi",
 };
 const SENSITIVE: AuditAction[] = ["SCORE_MODIFIED", "CRITERIA_MODIFIED", "RANKING_OVERRIDE", "METHOD_SAVED", "METHOD_ACTIVATED", "METHOD_DELETED", "MANUAL_EDIT_BLOCKED"];
 

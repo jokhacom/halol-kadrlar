@@ -156,7 +156,8 @@ export type AuditAction =
   | "ALERT_ACKNOWLEDGED"
   | "COMMITTEE_DRAWN"
   | "INVITES_SENT"
-  | "INTERVIEW_SCHEDULED";
+  | "INTERVIEW_SCHEDULED"
+  | "PROFILE_UPDATED";
 
 export interface AuditEntry {
   id: string;
@@ -237,4 +238,7 @@ export interface User {
   /** Self-registered demo accounts live only in this browser; SHA-256 of the password. */
   selfRegistered?: boolean;
   localPasswordHash?: string;
+  /** contact details the user keeps in their own profile */
+  phone?: string;
+  email?: string;
 }
