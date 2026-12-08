@@ -261,9 +261,10 @@ function StepCandidate({ c }: { c: SealedContest }) {
       </Card>
       {me.test ? (
         <Card className="space-y-2 p-5">
-          <p className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5 text-teal-600" />{L("Test avtomatik baholandi", "Тест оценён автоматически")}: {me.test.score} / 100</p>
-          <p className="text-sm text-muted-foreground">{me.test.correct}/{me.test.total} · {me.test.durationSec} s · {L("ballni hech kim qo‘lda o‘zgartira olmaydi", "балл никто не может изменить вручную")}</p>
-          <p className="text-sm">{L("Keyingi bosqich — tuzilgan suhbat. Natijadan keyin “Natija” ekranida kvitansiyangiz o‘zi ochiladi.", "Следующий этап — структурированное интервью. После итогов ваша квитанция сама откроется на экране «Итог».")}</p>
+          <p className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5 text-teal-600" />{L(`Test tugadi: ${me.test.score} ball (100 dan)`, `Тест завершён: ${me.test.score} баллов из 100`)}</p>
+          <p className="text-sm text-muted-foreground">{L(`${me.test.total} savoldan ${me.test.correct} tasiga to‘g‘ri javob berdingiz · ${durUz(me.test.durationSec)}`, `Правильных ответов: ${me.test.correct} из ${me.test.total} · ${durRu(me.test.durationSec)}`)}</p>
+          <p className="text-sm text-muted-foreground">{L("Bu ballni hech kim o‘zgartira olmaydi.", "Этот балл никто не может изменить.")}</p>
+          <p className="text-sm">{L("Keyingi bosqich: komissiya bilan suhbat.", "Следующий этап: собеседование с комиссией.")}</p>
         </Card>
       ) : (
         <TimedTest code={me.code} />
@@ -275,6 +276,8 @@ function StepCandidate({ c }: { c: SealedContest }) {
 
 /* Test runner: one question at a time, a timer per question, no going back, leaving the page is logged. */
 const PER_Q = 45;
+const durUz = (sec: number) => (sec >= 60 ? `${Math.floor(sec / 60)} daqiqa ${sec % 60} soniya` : `${sec} soniya`);
+const durRu = (sec: number) => (sec >= 60 ? `${Math.floor(sec / 60)} мин ${sec % 60} с` : `${sec} с`);
 function TimedTest({ code }: { code: string }) {
   const s = useStore();
   const L = useL();
