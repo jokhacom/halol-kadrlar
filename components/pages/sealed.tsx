@@ -242,7 +242,6 @@ function StepCandidate({ c }: { c: SealedContest }) {
           <div><Label>{L("Oldingi ish joyi", "Прошлое место работы")}</Label><Input value={form.employer} onChange={(e) => setForm({ ...form, employer: e.target.value })} placeholder="TDTrU" /></div>
         </div>
         <Button onClick={() => { const r = s.registerSealed(form); if (!r.ok) return toast.show(r.error, "err"); remember(r.code!); }}><KeyRound className="h-4 w-4" />{L("Kod olish", "Получить код")}</Button>
-        <p className="text-xs text-muted-foreground">{L("Tuman va ish joyi faqat manfaatlar to‘qnashuvini avtomatik tekshirish uchun kerak. Komissiya ularni ko‘rmaydi.", "Район и место работы нужны только для автоматической проверки конфликта интересов. Комиссия их не видит.")}</p>
       </Card>
       <Card className="space-y-2 p-5 text-sm text-muted-foreground">
         <p className="flex items-center gap-2 font-semibold text-foreground"><EyeOff className="h-4 w-4 text-brand" />{L("Komissiya ismingizni ko‘rmaydi", "Комиссия не увидит ваше имя")}</p>
@@ -258,7 +257,6 @@ function StepCandidate({ c }: { c: SealedContest }) {
       <Card className="space-y-3 p-5 text-center">
         <p className="text-xs uppercase tracking-wide text-muted-foreground">{L("Sizning kodingiz (shu tanlov uchun)", "Ваш код (только для этого конкурса)")}</p>
         <p className="font-mono text-4xl font-bold tracking-wider text-brand">{maskCode(me.code)}</p>
-        <p className="text-sm text-muted-foreground">{L("To‘liq kodni faqat komissiya ko‘radi, siz emas. Natijada o‘zingizni shu oxirgi belgilar va akkauntingiz orqali topasiz.", "Полный код видит только комиссия, даже вы его не видите. В итогах вы узнаете себя по этим последним символам и по своему аккаунту.")}</p>
         <Button variant="ghost" size="sm" onClick={() => remember(null)}>{L("Boshqa nomzod", "Другой кандидат")}</Button>
       </Card>
       {me.test ? (
