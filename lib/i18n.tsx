@@ -40,6 +40,7 @@ export function toCyrillic(text: string): string {
 }
 
 const RU: Record<string, string> = {
+  "Rostdan ham chiqmoqchimisiz?": "Вы действительно хотите выйти?", "Yo‘q": "Нет", "Ha, chiqish": "Да, выйти",
   "Parolni ko‘rsatish": "Показать пароль", "Parolni yashirish": "Скрыть пароль",
   "Superadmin serverda sozlanmagan: Vercel → halol-kadrlar → Settings → Environment Variables da SUPERADMIN_EMAIL va SUPERADMIN_PASSWORD yo‘q (yoki Production uchun belgilanmagan). Qo‘shgach Redeploy qiling.": "Суперадмин не настроен на сервере: в Vercel → halol-kadrlar → Settings → Environment Variables нет SUPERADMIN_EMAIL и SUPERADMIN_PASSWORD (или у них не отмечен Production). После добавления сделайте Redeploy.",
   "Pochta to‘g‘ri, parol esa Vercel’dagi SUPERADMIN_PASSWORD bilan mos emas.": "Почта верная, но пароль не совпадает с SUPERADMIN_PASSWORD в Vercel.",

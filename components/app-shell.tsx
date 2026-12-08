@@ -105,6 +105,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const role = store.role;
 
   const routeKey = Object.keys(ROUTE_PERMISSION).find((r) => path === r || path.startsWith(r + "/"));
@@ -195,17 +196,28 @@ export function AppShell({ children }: { children: ReactNode }) {
                   {(["admin", "committee", "auditor", "candidate"] as const).map((r) => <option key={r} value={r}>{t(ROLE_LABEL[r])}</option>)}
                 </select>
               )}
-              <Link href="/profil" className="hidden rounded-lg px-1 text-right hover:bg-muted sm:block" title={t("Mening profilim")}>
-                <div className="text-sm font-medium leading-tight">{store.user.fullName}</div>
-                <div className="text-[11px] text-muted-foreground">{store.superadmin ? t("Superadministrator") : t(ROLE_LABEL[store.user.role])}</div>
-              </Link>
               <Link href="/profil" aria-label={t("Sozlamalar")} title={t("Sozlamalar")}
                 className={cn("flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm hover:bg-muted", path === "/profil" && "bg-muted")}>
                 <Settings className="h-4 w-4" /><span className="hidden md:inline">{t("Sozlamalar")}</span>
               </Link>
-              <Button variant="ghost" size="icon" onClick={() => { store.logout(); navigate("/kirish"); }} aria-label={t("Chiqish")} title={t("Chiqish")}><LogOut className="h-4 w-4" /></Button>
+              <Link href="/profil" className="hidden rounded-lg px-1 text-left hover:bg-muted sm:block" title={t("Mening profilim")}>
+                <div className="text-sm font-medium leading-tight">{store.user.fullName}</div>
+                <div className="text-[11px] text-muted-foreground">{store.superadmin ? t("Superadministrator") : t(ROLE_LABEL[store.user.role])}</div>
+              </Link>
+              <Button variant="ghost" size="icon" onClick={() => setConfirmLogout(true)} aria-label={t("Chiqish")} title={t("Chiqish")}><LogOut className="h-4 w-4" /></Button>
             </div>
           </header>
+          {confirmLogout && (
+            <div className="fixed inset-0 z-50 grid place-items-center bg-navy-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="logout-q" onClick={() => setConfirmLogout(false)}>
+              <Card className="w-full max-w-sm space-y-4 p-5" onClick={(e) => e.stopPropagation()}>
+                <p id="logout-q" className="text-base font-semibold">{t("Rostdan ham chiqmoqchimisiz?")}</p>
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" autoFocus onClick={() => setConfirmLogout(false)}>{t("Yo‘q")}</Button>
+                  <Button variant="danger" onClick={() => { setConfirmLogout(false); store.logout(); navigate("/kirish"); }}><LogOut className="h-4 w-4" />{t("Ha, chiqish")}</Button>
+                </div>
+              </Card>
+            </div>
+          )}
           <main className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-6 lg:py-8">
             {allowed ? children : <Forbidden />}
           </main>
