@@ -5,7 +5,7 @@ import { useL } from "@/components/method-test";
 import { Button, Card, Input, Label, useToast } from "@/components/ui/primitives";
 import { ROLE_LABEL } from "@/lib/rbac";
 import { useI18n } from "@/lib/i18n";
-import { SUPERADMIN_DOMAIN, useStore } from "@/lib/store";
+import { useStore } from "@/lib/store";
 
 /** Own profile: every user can edit their name and contacts; self-registered accounts can change the password. */
 export default function ProfilePage() {
@@ -30,7 +30,7 @@ export default function ProfilePage() {
       {s.superadmin && (
         <Card className="flex gap-3 border-brand/40 p-4 text-sm">
           <ShieldCheck className="h-5 w-5 shrink-0 text-brand" />
-          <p>{L(`Siz superadministratorsiz (login @${SUPERADMIN_DOMAIN} da tugaydi): barcha bo‘limlar va amallar ochiq. Yuqoridagi ro‘yxatdan saytni istalgan rol ko‘zi bilan ko‘rishingiz mumkin.`, `Вы суперадминистратор (логин на @${SUPERADMIN_DOMAIN}): открыты все разделы и действия. В списке вверху можно смотреть сайт глазами любой роли.`)}</p>
+          <p>{L("Siz superadministratorsiz: barcha bo‘limlar va amallar ochiq. Yuqoridagi ro‘yxatdan saytni istalgan rol ko‘zi bilan ko‘rishingiz mumkin. Pochta va parol serverda tekshiriladi va bu yerda o‘zgartirilmaydi.", "Вы суперадминистратор: открыты все разделы и действия. В списке вверху можно смотреть сайт глазами любой роли. Почта и пароль проверяются на сервере и здесь не меняются.")}</p>
         </Card>
       )}
 
@@ -47,7 +47,7 @@ export default function ProfilePage() {
 
       <Card className="space-y-4 p-5">
         <p className="flex items-center gap-2 font-semibold"><KeyRound className="h-4 w-4 text-brand" />{L("Parolni o‘zgartirish", "Сменить пароль")}</p>
-        {u.selfRegistered ? (
+        {s.superadmin ? <p className="text-sm text-muted-foreground">{L("Superadmin paroli Vercel sozlamalarida (SUPERADMIN_PASSWORD) o‘zgartiriladi.", "Пароль суперадмина меняется в настройках Vercel (SUPERADMIN_PASSWORD).")}</p> : u.selfRegistered ? (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <div><Label htmlFor="pf-old">{L("Joriy parol", "Текущий пароль")}</Label><Input id="pf-old" type="password" autoComplete="current-password" value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} /></div>

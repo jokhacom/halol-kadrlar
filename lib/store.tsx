@@ -15,8 +15,8 @@ import type {
 } from "./types";
 
 const KEY = "hk-state-v8";
-export const SUPERADMIN_DOMAIN = "javokhir.com";
-export const isSuperadminLogin = (login?: string | null) => !!login && login.toLowerCase().endsWith(`@${SUPERADMIN_DOMAIN}`);
+/** The single superadmin's user record. Its e-mail/password are checked by the server (env), never stored here. */
+export const SUPERADMIN_ID = "U-SUPER";
 const STATIC_PREVIEW = process.env.NEXT_PUBLIC_STATIC_PREVIEW === "1";
 export const DEMO_PASSWORD = "Demo2026!";
 
@@ -326,7 +326,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const user = state.data.users.find((u) => u.id === state.sessionUserId && u.active) ?? null;
   // Superadmin: every account whose login is an @javokhir.com address. Has every permission and can look at the site as any role.
-  const superadmin = isSuperadminLogin(user?.username);
+  // Superadmin: the one account verified by the server (/api/auth/superadmin). The flag is kept per device, not in the shared data.
+  const [saVerified, setSaVerified] = useState(false);
+  useEffect(() => {
+    if (STATIC_PREVIEW) return;
+    fetch("/api/auth/superadmin", { cache: "no-store" }).then((r) => r.json()).then((b) => setSaVerified(!!b.superadmin)).catch(() => {});
+  }, []);
+  const superadmin = saVerified && user?.id === SUPERADMIN_ID;
   const [viewAs, setViewAsState] = useState<Role>("admin");
   useEffect(() => { try { const v = localStorage.getItem("hk-viewas") as Role | null; if (v && ["admin", "committee", "auditor", "candidate"].includes(v)) setViewAsState(v); } catch {} }, []);
   const setViewAs = useCallback((r: Role) => { setViewAsState(r); try { localStorage.setItem("hk-viewas", r); } catch {} }, []);
@@ -401,6 +407,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     alerts,
     allows,
     async login(username, password) {
+      if (!STATIC_PREVIEW && username.includes("@")) {
+        const res = await fetch("/api/auth/superadmin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: username, password }) }).catch(() => null);
+        if (res?.status === 200) {
+          setSaVerified(true);
+          const ts = now();
+          mutate((s) => {
+            const exists = s.data.users.some((x) => x.id === SUPERADMIN_ID);
+            const users = exists ? s.data.users.map((x) => (x.id === SUPERADMIN_ID ? { ...x, active: true, role: "admin" as Role } : x))
+              : [...s.data.users, { id: SUPERADMIN_ID, username: "superadmin", fullName: "Superadministrator", role: "admin" as Role, active: true }];
+            return appendAudit({ ...s, sessionUserId: SUPERADMIN_ID, data: { ...s.data, users } }, [{ ts, actorId: SUPERADMIN_ID, actorName: "Superadministrator", role: "admin", action: "LOGIN", newValue: "superadmin" }]);
+          });
+          return { ok: true };
+        }
+        if (res?.status === 429) return { ok: false, error: "Juda ko‘p urinish. 15 daqiqadan keyin qayta urining." };
+      }
       const u = stateRef.current.data.users.find((x) => x.username === username.trim().toLowerCase());
       // Self-registered demo accounts exist only in this browser: verify locally.
       if (u?.selfRegistered) {
@@ -416,14 +437,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (res.status === 200) serverOk = true;
         else if (res.status === 401 || res.status === 400 || res.status === 429) serverOk = false;
       } catch { serverOk = null; }
-      const demoOk = !!u && u.active && password === DEMO_PASSWORD;
+      const demoOk = !!u && u.id !== SUPERADMIN_ID && u.active && password === DEMO_PASSWORD;
       const ok = serverOk ?? demoOk;
       if (!ok || !u) return { ok: false, error: "Login yoki parol noto‘g‘ri." };
       mutate((s) => appendAudit({ ...s, sessionUserId: u.id, serverMode: serverOk === true }, [{ ts: now(), actorId: u.id, actorName: u.fullName, role: u.role, action: "LOGIN", newValue: serverOk ? "server" : "demo" }]));
       return { ok: true };
     },
     logout() {
-      if (!STATIC_PREVIEW) fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+      if (!STATIC_PREVIEW) { fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); fetch("/api/auth/superadmin", { method: "DELETE" }).catch(() => {}); }
+      setSaVerified(false);
       mutate((s) => ({ ...s, sessionUserId: null }));
     },
     logAccess(resource, allowed) {
@@ -706,7 +728,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (name.length < 5 || name.length > 80) return deny("F.I.Sh. 5–80 belgi bo‘lishi kerak.");
       if (!/^[a-z0-9_.-]{3,30}$/.test(login) && !/^[a-z0-9_.+-]{1,40}@[a-z0-9.-]+\.[a-z]{2,}$/.test(login)) return deny("Login 3–30 belgi (lotin harflari, raqamlar, _ . -) yoki e-mail.");
       if (password.length < 6 || password.length > 128) return deny("Parol kamida 6 belgi bo‘lishi kerak.");
-      if (stateRef.current.data.users.some((x) => x.username === login)) return deny("Bu login band.");
+      if (login === "superadmin" || stateRef.current.data.users.some((x) => x.username === login)) return deny("Bu login band.");
       const hash = await hashLocalPassword(login, password);
       const u: User = { id: `U-${Date.now().toString(36).toUpperCase()}`, username: login, fullName: name, role: "candidate", active: true, selfRegistered: true, localPasswordHash: hash };
       mutate((st) => appendAudit({ ...st, sessionUserId: u.id, data: { ...st.data, users: [...st.data.users, u] } }, [
