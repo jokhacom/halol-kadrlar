@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useL, useTx } from "@/components/method-test";
 import { Badge, Button, Card, Input, Label, Table, Td, Textarea, Th, useToast } from "@/components/ui/primitives";
 import { useNavigate, useQuery } from "@/lib/nav";
-import { coiFlags, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, POOL, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type SealedContest } from "@/lib/sealed";
+import { customQuestion, coiFlags, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, POOL, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type InterviewQ, type SealedContest } from "@/lib/sealed";
 import { useSlogan } from "@/lib/i18n";
 import { DEMO_PASSWORD, useStore } from "@/lib/store";
 import { TEST_QUESTIONS } from "@/lib/test-bank";
@@ -108,8 +108,25 @@ function StepAnnounce({ c }: { c: SealedContest }) {
   const toast = useToast();
   const [title, setTitle] = useState("");
   const [qs, setQs] = useState<string[]>(QUESTION_BANK.slice(0, 5).map((q) => q.id));
+  const [custom, setCustom] = useState<InterviewQ[]>([]);
+  const [newQ, setNewQ] = useState("");
+  const [published, setPublished] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const viewAsCandidate = async () => { await s.login("nomzod", DEMO_PASSWORD); navigate("/tanlov?s=2"); };
+  const publish = () => {
+    const r = s.createSealed({ titleRu: title, titleUz: title, questionIds: qs, custom });
+    toast.show(r.ok ? L("Tanlov e'lon qilindi", "Конкурс объявлен") : r.error, r.ok ? "ok" : "err");
+    if (r.ok) { setPublished(title.trim()); setTitle(""); setCustom([]); try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch {} }
+  };
+  const addQ = () => { if (!newQ.trim()) return; setCustom([...custom, customQuestion(newQ, custom.length + 1)]); setNewQ(""); };
   return (
     <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+      {published && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-teal-600/30 bg-teal-50 p-4 text-sm text-teal-900 dark:bg-teal-500/10 dark:text-teal-100 lg:col-span-2">
+          <span>{L(`«${published}» tanlovi e'lon qilindi va endi joriy tanlov shu. Nomi sahifa tepasida (${c.id}), savollari pastda. Nomzodlar unga 2-qadamda (“Nomzod: kod va test”) ariza beradi.`, `Конкурс «${published}» объявлен и теперь он текущий. Его название вверху страницы (${c.id}), вопросы ниже. Кандидаты подают заявку на шаге 2 («Кандидат: код и тест»).`)}</span>
+          <Button size="sm" onClick={viewAsCandidate}><UserRound className="h-4 w-4" />{L("Nomzod sifatida ko‘rish", "Посмотреть как кандидат")}</Button>
+        </Card>
+      )}
       <Card className="space-y-4 p-5">
         <p className="flex items-center gap-2 font-semibold"><ClipboardCheck className="h-4 w-4 text-brand" />{L("Tuzilgan suhbat: hamma uchun bir xil savollar", "Структурированное интервью: одинаковые вопросы для всех")}</p>
         <ol className="space-y-3">{c.questions.map((qq, i) => (
@@ -141,9 +158,12 @@ function StepAnnounce({ c }: { c: SealedContest }) {
             <p className="text-xs text-muted-foreground">{L("Qur'a kalitini tizim yaratadi: hozir faqat uning muhri e'lon qilinadi, qur'a keyinroq alohida tugma bilan o‘tkaziladi.", "Ключ жребия создаёт система: сейчас публикуется только его печать, жребий проводится позже отдельной кнопкой.")}</p>
             <div><Label>{L("Savollar banki", "Банк вопросов")}</Label>
               <div className="space-y-1">{QUESTION_BANK.map((qq) => <label key={qq.id} className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={qs.includes(qq.id)} onChange={(e) => setQs(e.target.checked ? [...qs, qq.id] : qs.filter((x) => x !== qq.id))} />{tx(qq.text)}</label>)}</div>
+              {custom.length > 0 && <ul className="mt-2 space-y-1">{custom.map((qq) => <li key={qq.id} className="flex items-start gap-2 rounded-lg bg-brand-50 px-2 py-1 text-xs dark:bg-brand/15"><span className="flex-1">{qq.text.uz}</span><button type="button" className="text-muted-foreground hover:text-red-600" aria-label={L("O‘chirish", "Удалить")} onClick={() => setCustom(custom.filter((x) => x.id !== qq.id))}>✕</button></li>)}</ul>}
+              <div className="mt-2 flex gap-2"><Input value={newQ} onChange={(e) => setNewQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addQ(); }} placeholder={L("O‘z savolingizni yozing", "Напишите свой вопрос")} /><Button type="button" variant="outline" disabled={!newQ.trim()} onClick={addQ}>{L("Savol qo‘shish", "Добавить вопрос")}</Button></div>
+              <p className="mt-1 text-[11px] text-muted-foreground">{L("O‘z savolingiz ham 1–5 ballik shkala bilan baholanadi: 1 — umumiy gaplar, 3 — qisman, 5 — aniq misol va natija.", "Свой вопрос оценивается по той же шкале 1–5: 1 — общие слова, 3 — частично, 5 — конкретный пример и результат.")}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button disabled={!title.trim()} onClick={() => { const r = s.createSealed({ titleRu: title, titleUz: title, questionIds: qs }); toast.show(r.ok ? L("Tanlov e'lon qilindi", "Конкурс объявлен") : r.error, r.ok ? "ok" : "err"); }}><Megaphone className="h-4 w-4" />{L("E'lon qilish", "Объявить конкурс")}</Button>
+              <Button disabled={!title.trim()} onClick={publish}><Megaphone className="h-4 w-4" />{L("E'lon qilish", "Объявить конкурс")}</Button>
               <Button variant="ghost" onClick={() => { s.resetSealed(); toast.show(L("Demo tanlov tiklandi", "Демо-конкурс восстановлен")); }}><RotateCcw className="h-4 w-4" />{L("Demo’ni tiklash", "Сбросить демо")}</Button>
             </div>
           </Card>
@@ -207,12 +227,14 @@ function StepCandidate({ c }: { c: SealedContest }) {
   const s = useStore();
   const L = useL();
   const toast = useToast();
+  const tx = useTx();
   const { me, remember } = useMyApplication(c);
   const [form, setForm] = useState({ fullName: "", district: "", employer: "" });
 
   if (!me) return (
     <div className="grid gap-5 lg:grid-cols-2">
       <Card className="space-y-3 p-5">
+        <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm dark:bg-brand/15">{L("Tanlov", "Конкурс")}: <b>{tx(c.title)}</b></p>
         <p className="font-semibold">{L("Ro‘yxatdan o‘tish", "Регистрация кандидата")}</p>
         <div><Label>{L("Ism va familiya", "Имя и фамилия")}</Label><Input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="Ali Nazarov" /></div>
         <div className="grid gap-3 sm:grid-cols-2">
