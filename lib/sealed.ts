@@ -89,6 +89,13 @@ export const QUESTION_BANK: InterviewQ[] = [
     anchors: [t("Будет проверять выборочно «на глаз»", "“Ko‘z bilan” tanlab tekshiradi"), t("Предлагает приоритизацию без критериев", "Mezonsiz ustuvorlik taklif qiladi"), t("Чек‑лист, приоритет по риску, просьба о ресурсах официально", "Chek‑list, xavf bo‘yicha ustuvorlik, rasmiy resurs so‘rash")] },
 ];
 
+/** A question the admin typed in: same scoring scale as bank questions, with generic answer anchors. */
+export function customQuestion(text: string, n: number): InterviewQ {
+  const q = text.trim();
+  return { id: `U${n}-${Date.now().toString(36)}`, text: { ru: q, uz: q },
+    anchors: [t("Нет ответа по сути или общие слова", "Mazmunli javob yo‘q yoki umumiy gaplar"), t("Ответ частичный, без конкретики", "Javob qisman, aniqliksiz"), t("Полный ответ: конкретный пример, свои действия и результат", "To‘liq javob: aniq misol, o‘z harakati va natija")] };
+}
+
 /** Committee pool: system draws the committee at random; profile fields feed the conflict-of-interest check. */
 export const POOL: Evaluator[] = [
   { id: "E01", name: "Rustam Nazarov", surname: "Nazarov", district: "Yunusobod", employer: "Toshkent temir yo‘l uzeli" },

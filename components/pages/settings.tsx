@@ -124,11 +124,11 @@ function TemplatesTab() {
 function SecurityTab() {
   const { t } = useI18n();
   const items = [
-    ["Autentifikatsiya", "Server rejimida parollar scrypt (tuz + kalit cho‘zish) bilan xeshlanadi, sessiya HMAC-imzolangan httpOnly, SameSite=Strict cookie orqali yuritiladi. Kirish urinishlari cheklanadi."],
+    ["Autentifikatsiya", "Server rejimida parollar scrypt (tuz + kalit cho‘zish) bilan muhrlanadi, sessiya HMAC-imzolangan httpOnly, SameSite=Strict cookie orqali yuritiladi. Kirish urinishlari cheklanadi."],
     ["Rolga asoslangan kirish (RBAC)", "Har bir API so‘rovi server tomonida rol va ruxsat bo‘yicha tekshiriladi. Interfeysdagi cheklovlar faqat qulaylik uchun — xavfsizlik serverda ta'minlanadi."],
     ["Kiritishni tekshirish", "Barcha API ma'lumotlari Zod sxemalari bilan tekshiriladi: ball oralig‘i, matn uzunligi, ruxsat etilgan qiymatlar."],
     ["Ma'lumotlarni minimallashtirish", "Auditor nomzodlarni psevdonim ID bo‘yicha ko‘radi; nomzod faqat o‘z ma'lumotlarini ko‘radi; shaxsiy ma'lumotni ochish qayd etiladi."],
-    ["Audit va kirish jurnallari", "O‘zgarishlar faqat qo‘shiladigan, xesh-zanjirli jurnalga yoziladi. Rad etilgan kirish urinishlari ham qayd etiladi."],
+    ["Audit va kirish jurnallari", "O‘zgarishlar faqat qo‘shiladigan, muhrlar zanjiri bilan himoyalangan jurnalga yoziladi. Rad etilgan kirish urinishlari ham qayd etiladi."],
     ["Xavfsizlik sarlavhalari", "X-Frame-Options, X-Content-Type-Options, Referrer-Policy va Permissions-Policy sarlavhalari o‘rnatilgan."],
     ["Muvofiqlik", "Arxitektura O‘zbekistonning shaxsga doir ma'lumotlar va davlat sektori talablariga kelajakda muvofiqlik tekshiruvi uchun mo‘ljallangan. Prototip rasmiy sertifikatlanmagan va davlat tizimlariga ulanmagan."],
   ];

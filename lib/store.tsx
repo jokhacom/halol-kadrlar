@@ -8,7 +8,7 @@ import { fnvHash } from "./rng";
 import { DEFAULT_TEST_TIME_LIMIT_SEC, scoreTest, TEST_QUESTIONS } from "./test-bank";
 import { DEMO_ASSESSMENTS, type AssessmentInput } from "./integrity";
 import { DEFAULT_METHODOLOGY, type Methodology } from "./methodology";
-import { commitSeed, demoContest, drawCommittee, hhImport, isRecused, newApplicationCode, newSeed, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type SealedContest } from "./sealed";
+import { commitSeed, demoContest, drawCommittee, hhImport, isRecused, newApplicationCode, newSeed, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type InterviewQ, type SealedContest } from "./sealed";
 import type {
   AccessLog, AppealStatus, AuditEntry, COIDeclaration, Candidate, CaseStatus, Competition, InterviewCriterion,
   InvestigationCase, Role, Stage, User, Weights,
@@ -121,7 +121,7 @@ interface StoreApi extends PersistState {
   ackAlert: (id: string) => ActionResult;
   // Sealed competition
   myEvaluatorId: string | null;
-  createSealed: (args: { titleRu: string; titleUz: string; questionIds: string[] }) => ActionResult;
+  createSealed: (args: { titleRu: string; titleUz: string; questionIds: string[]; custom?: InterviewQ[] }) => ActionResult;
   drawSealed: () => ActionResult;
   importHh: (n?: number) => ActionResult & { count?: number };
   registerSealed: (args: { fullName: string; district: string; employer: string }) => ActionResult & { code?: string };
@@ -722,20 +722,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     myEvaluatorId: user ? USER_EVALUATOR[user.id] ?? null : null,
-    createSealed({ titleRu, titleUz, questionIds }) {
+    createSealed({ titleRu, titleUz, questionIds, custom = [] }) {
       if (!can(role, "settings:manage")) return deny("Tanlovni faqat administrator e'lon qiladi.");
-      if (questionIds.length < 3) return deny("Kamida 3 ta savol tanlang.");
+      if (questionIds.length + custom.length < 3) return deny("Kamida 3 ta savol tanlang.");
       const ts = now();
       const id = `HT-${Date.now().toString(36).toUpperCase()}`;
       // The key is random and stays secret until the draw; only its hash is published now.
       const seed = newSeed();
       const contest: SealedContest = {
         id, createdAt: ts, createdBy: user?.fullName ?? "admin", title: { ru: titleRu.trim() || titleUz, uz: titleUz.trim() || titleRu }, position: { ru: titleRu, uz: titleUz },
-        questions: QUESTION_BANK.filter((q) => questionIds.includes(q.id)), pool: POOL.map((e) => e.id), committee: [], drawSeed: seed, drawCommit: commitSeed(seed), commitAt: ts,
+        questions: [...QUESTION_BANK.filter((q) => questionIds.includes(q.id)), ...custom], pool: POOL.map((e) => e.id), committee: [], drawSeed: seed, drawCommit: commitSeed(seed), commitAt: ts,
         hh: [], candidates: [], seals: [], stage: "open", weights: { test: 40, interview: 60 },
       };
       const a = actor();
-      mutate((st) => appendAudit({ ...st, sealed: contest }, [{ ...a, ts, action: "COMPETITION_CREATED", field: id, newValue: contest.title.ru, reason: `Qur'a kaliti xeshi e'lon qilindi: ${contest.drawCommit}` }]));
+      mutate((st) => appendAudit({ ...st, sealed: contest }, [{ ...a, ts, action: "COMPETITION_CREATED", field: id, newValue: contest.title.ru, reason: `Qur'a kaliti muhri e'lon qilindi: ${contest.drawCommit}` }]));
       return { ok: true };
     },
     drawSealed() {
