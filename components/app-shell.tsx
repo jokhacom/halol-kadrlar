@@ -199,6 +199,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="text-sm font-medium leading-tight">{store.user.fullName}</div>
                 <div className="text-[11px] text-muted-foreground">{store.superadmin ? t("Superadministrator") : t(ROLE_LABEL[store.user.role])}</div>
               </Link>
+              <Link href="/profil" aria-label={t("Sozlamalar")} title={t("Sozlamalar")}
+                className={cn("flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm hover:bg-muted", path === "/profil" && "bg-muted")}>
+                <Settings className="h-4 w-4" /><span className="hidden md:inline">{t("Sozlamalar")}</span>
+              </Link>
               <Button variant="ghost" size="icon" onClick={() => { store.logout(); navigate("/kirish"); }} aria-label={t("Chiqish")} title={t("Chiqish")}><LogOut className="h-4 w-4" /></Button>
             </div>
           </header>

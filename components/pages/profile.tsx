@@ -1,5 +1,6 @@
 "use client";
-import { KeyRound, Save, ShieldCheck, UserRound } from "lucide-react";
+import { KeyRound, Save, Settings, ShieldCheck, UserRound } from "lucide-react";
+import { Link } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { useL } from "@/components/method-test";
 import { Button, Card, Input, Label, PasswordInput, useToast } from "@/components/ui/primitives";
@@ -23,10 +24,15 @@ export default function ProfilePage() {
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><UserRound className="h-6 w-6 text-brand" />{L("Mening profilim", "Мой профиль")}</h1>
+        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><UserRound className="h-6 w-6 text-brand" />{L("Sozlamalar", "Настройки")}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{L("Login", "Логин")}: <b className="font-mono">{u.username}</b> · {s.superadmin ? L("Superadministrator", "Суперадминистратор") : t(ROLE_LABEL[u.role])}</p>
       </div>
 
+      {s.allows("settings:manage") && (
+        <Link href="/sozlamalar" className="flex items-center justify-between rounded-xl border border-border bg-card p-4 text-sm hover:bg-muted">
+          <span className="flex items-center gap-2 font-medium"><Settings className="h-4 w-4 text-brand" />{L("Tizim sozlamalari: rollar, foydalanuvchilar, qoidalar", "Настройки системы: роли, пользователи, правила")}</span><span>→</span>
+        </Link>
+      )}
       {s.superadmin && (
         <Card className="flex gap-3 border-brand/40 p-4 text-sm">
           <ShieldCheck className="h-5 w-5 shrink-0 text-brand" />
