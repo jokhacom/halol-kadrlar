@@ -2,7 +2,7 @@
 import { ArrowRight, ClipboardCheck, KeyRound, Settings, ShieldAlert, UserPlus, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DemoBanner, LangSwitcher, Logo, ThemeToggle } from "@/components/app-shell";
-import { Button, Card, Input, Label } from "@/components/ui/primitives";
+import { Button, Card, Input, Label, PasswordInput } from "@/components/ui/primitives";
 import { useI18n } from "@/lib/i18n";
 import { Link, useNavigate } from "@/lib/nav";
 import { homeFor, ROLE_LABEL } from "@/lib/rbac";
@@ -76,7 +76,7 @@ export default function LoginPage() {
               {mode === "login" ? (
                 <form onSubmit={(e) => { e.preventDefault(); login(); }} className="space-y-4">
                   <div><Label htmlFor="u">{t("Login")}</Label><Input id="u" autoComplete="username" value={username} maxLength={80} onChange={(e) => setUsername(e.target.value)} /></div>
-                  <div><Label htmlFor="p">{t("Parol")}</Label><Input id="p" type="password" autoComplete="current-password" value={password} maxLength={128} onChange={(e) => setPassword(e.target.value)} /></div>
+                  <div><Label htmlFor="p">{t("Parol")}</Label><PasswordInput id="p" autoComplete="current-password" value={password} maxLength={128} onChange={(e) => setPassword(e.target.value)} /></div>
                   {error && <p className="rounded-lg bg-red-50 p-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300" role="alert">{error}</p>}
                   <Button type="submit" className="w-full" disabled={busy || !username || !password}><KeyRound className="h-4 w-4" />{t("Kirish")}</Button>
                 </form>
@@ -84,7 +84,7 @@ export default function LoginPage() {
                 <form onSubmit={(e) => { e.preventDefault(); register(); }} className="space-y-4">
                   <div><Label htmlFor="fn">{t("F.I.Sh.")}</Label><Input id="fn" value={fullName} maxLength={80} onChange={(e) => setFullName(e.target.value)} placeholder="Ali Valiyev" /></div>
                   <div><Label htmlFor="ru">{t("Login")}</Label><Input id="ru" autoComplete="username" value={username} maxLength={80} onChange={(e) => setUsername(e.target.value)} placeholder={t("ali yoki ali@pochta.uz")} /></div>
-                  <div><Label htmlFor="rp">{t("Parol")} <span className="text-xs font-normal text-muted-foreground">({t("kamida 6 belgi")})</span></Label><Input id="rp" type="password" autoComplete="new-password" value={password} maxLength={128} onChange={(e) => setPassword(e.target.value)} /></div>
+                  <div><Label htmlFor="rp">{t("Parol")} <span className="text-xs font-normal text-muted-foreground">({t("kamida 6 belgi")})</span></Label><PasswordInput id="rp" autoComplete="new-password" value={password} maxLength={128} onChange={(e) => setPassword(e.target.value)} /></div>
                   {error && <p className="rounded-lg bg-red-50 p-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300" role="alert">{error}</p>}
                   <Button type="submit" className="w-full" disabled={busy || !fullName || !username || !password}><UserPlus className="h-4 w-4" />{t("Nomzod sifatida ro‘yxatdan o‘tish")}</Button>
                   <p className="text-xs text-muted-foreground">{s.sync === "shared" ? t("Hisob umumiy bazada saqlanadi: istalgan qurilmadan kira olasiz.") : t("Demo hisob faqat shu brauzerda saqlanadi.")}</p>

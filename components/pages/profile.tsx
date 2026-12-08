@@ -2,7 +2,7 @@
 import { KeyRound, Save, ShieldCheck, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useL } from "@/components/method-test";
-import { Button, Card, Input, Label, useToast } from "@/components/ui/primitives";
+import { Button, Card, Input, Label, PasswordInput, useToast } from "@/components/ui/primitives";
 import { ROLE_LABEL } from "@/lib/rbac";
 import { useI18n } from "@/lib/i18n";
 import { useStore } from "@/lib/store";
@@ -50,8 +50,8 @@ export default function ProfilePage() {
         {s.superadmin ? <p className="text-sm text-muted-foreground">{L("Superadmin paroli Vercel sozlamalarida (SUPERADMIN_PASSWORD) o‘zgartiriladi.", "Пароль суперадмина меняется в настройках Vercel (SUPERADMIN_PASSWORD).")}</p> : u.selfRegistered ? (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
-              <div><Label htmlFor="pf-old">{L("Joriy parol", "Текущий пароль")}</Label><Input id="pf-old" type="password" autoComplete="current-password" value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} /></div>
-              <div><Label htmlFor="pf-new">{L("Yangi parol (kamida 6 belgi)", "Новый пароль (от 6 символов)")}</Label><Input id="pf-new" type="password" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} /></div>
+              <div><Label htmlFor="pf-old">{L("Joriy parol", "Текущий пароль")}</Label><PasswordInput id="pf-old" autoComplete="current-password" value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} /></div>
+              <div><Label htmlFor="pf-new">{L("Yangi parol (kamida 6 belgi)", "Новый пароль (от 6 символов)")}</Label><PasswordInput id="pf-new" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} /></div>
             </div>
             <Button variant="outline" disabled={!pw.old || !pw.next} onClick={async () => { const r = await s.changePassword(pw.old, pw.next); toast.show(r.ok ? L("Parol o‘zgartirildi", "Пароль изменён") : r.error, r.ok ? "ok" : "err"); if (r.ok) setPw({ old: "", next: "" }); }}>{L("Parolni o‘zgartirish", "Сменить пароль")}</Button>
           </>

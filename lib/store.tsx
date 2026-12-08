@@ -421,6 +421,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return { ok: true };
         }
         if (res?.status === 429) return { ok: false, error: "Juda ko‘p urinish. 15 daqiqadan keyin qayta urining." };
+        const info = res ? await res.json().catch(() => ({})) : {};
+        const known = stateRef.current.data.users.some((x) => x.username === username.trim().toLowerCase());
+        if (!known && res?.status === 503) return { ok: false, error: "Superadmin serverda sozlanmagan: Vercel → halol-kadrlar → Settings → Environment Variables da SUPERADMIN_EMAIL va SUPERADMIN_PASSWORD yo‘q (yoki Production uchun belgilanmagan). Qo‘shgach Redeploy qiling." };
+        if (!known && res?.status === 401 && info.emailMatches) return { ok: false, error: "Pochta to‘g‘ri, parol esa Vercel’dagi SUPERADMIN_PASSWORD bilan mos emas." };
+        if (!known && res?.status === 401) return { ok: false, error: "Bu pochta Vercel’dagi SUPERADMIN_EMAIL bilan mos emas." };
       }
       const u = stateRef.current.data.users.find((x) => x.username === username.trim().toLowerCase());
       // Self-registered demo accounts exist only in this browser: verify locally.
