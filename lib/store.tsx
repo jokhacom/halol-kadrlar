@@ -735,7 +735,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         hh: [], candidates: [], seals: [], stage: "open", weights: { test: 40, interview: 60 },
       };
       const a = actor();
-      mutate((st) => appendAudit({ ...st, sealed: contest }, [{ ...a, ts, action: "COMPETITION_CREATED", field: id, newValue: contest.title.ru, reason: `Qur'a kaliti xeshi e'lon qilindi: ${contest.drawCommit}` }]));
+      mutate((st) => appendAudit({ ...st, sealed: contest }, [{ ...a, ts, action: "COMPETITION_CREATED", field: id, newValue: contest.title.ru, reason: `Qur'a kaliti muhri e'lon qilindi: ${contest.drawCommit}` }]));
       return { ok: true };
     },
     drawSealed() {

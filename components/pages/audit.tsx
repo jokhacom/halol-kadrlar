@@ -50,17 +50,17 @@ export default function AuditPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Shaffoflik tarixi" subtitle="Faqat qo‘shiladigan (append-only) audit jurnali: har bir yozuv oldingi yozuv xeshiga bog‘langan. Yozuvlarni tahrirlash yoki o‘chirish imkoniyati yo‘q." icon={History}
+      <PageHeader title="Shaffoflik tarixi" subtitle="Faqat qo‘shiladigan (append-only) audit jurnali: har bir yozuv oldingi yozuv muhriga bog‘langan. Yozuvlarni tahrirlash yoki o‘chirish imkoniyati yo‘q." icon={History}
         actions={<>
           <Button variant="outline" onClick={() => setVerify({ ...verifyChain(s.data.audit), n: s.data.audit.length })}><ShieldCheck className="h-4 w-4" />{t("Yaxlitlikni tekshirish")}</Button>
-          <Button variant="outline" onClick={() => downloadFile("audit-jurnali.csv", toCSV(rows.map((a) => ({ id: a.id, vaqt: a.ts, muallif: a.actorName, rol: a.role, amal: a.action, tanlov: a.competitionId ?? "", nomzod: a.candidateId ?? "", maydon: a.field ?? "", eski: a.oldValue ?? "", yangi: a.newValue ?? "", sabab: a.reason ?? "", tasdiqlagan: a.approvedBy ?? "", xesh: a.hash }))), "text/csv")}><Download className="h-4 w-4" />{t("Eksport (CSV)")}</Button>
+          <Button variant="outline" onClick={() => downloadFile("audit-jurnali.csv", toCSV(rows.map((a) => ({ id: a.id, vaqt: a.ts, muallif: a.actorName, rol: a.role, amal: a.action, tanlov: a.competitionId ?? "", nomzod: a.candidateId ?? "", maydon: a.field ?? "", eski: a.oldValue ?? "", yangi: a.newValue ?? "", sabab: a.reason ?? "", tasdiqlagan: a.approvedBy ?? "", muhr: a.hash }))), "text/csv")}><Download className="h-4 w-4" />{t("Eksport (CSV)")}</Button>
         </>} />
 
       {verify && (
         <div className={cn("flex animate-fade-in items-center gap-3 rounded-xl border p-3 text-sm", verify.ok ? "border-teal-600/30 bg-teal-50 text-teal-900 dark:bg-teal-500/10 dark:text-teal-200" : "border-red-500/40 bg-red-50 text-red-900 dark:bg-red-500/10 dark:text-red-200")}>
           {verify.ok ? <ShieldCheck className="h-5 w-5" /> : <ShieldX className="h-5 w-5" />}
           {verify.ok ? `${t("Zanjir butun")}: ${verify.n} ${t("ta yozuv tekshirildi, birorta ham o‘zgartirilmagan.")}` : `${t("Zanjir buzilgan")}: #${verify.brokenAt}`}
-          <span className="ml-auto text-[11px] opacity-70">{t("Prototip xeshi (FNV). Ishlab chiqarishda SHA-256 va WORM saqlash tavsiya etiladi.")}</span>
+          <span className="ml-auto text-[11px] opacity-70">{t("Prototip muhri (FNV). Ishlab chiqarishda SHA-256 va WORM saqlash tavsiya etiladi.")}</span>
         </div>
       )}
       {!fullAccess && <p className="flex items-center gap-2 rounded-xl border border-border bg-muted/50 p-3 text-sm"><Lock className="h-4 w-4" />{t("Siz faqat o‘zingiz bajargan amallarni ko‘rasiz (ma'lumotlarni minimallashtirish tamoyili).")}</p>}
@@ -78,7 +78,7 @@ export default function AuditPage() {
             <Select value={comp} onChange={(e) => setComp(e.target.value)}><option value="all">{t("Barcha tanlovlar")}</option>{s.data.competitions.map((c) => <option key={c.id} value={c.id}>{c.code}</option>)}</Select>
           </div>
           <Table>
-            <thead><tr><Th>#</Th><Th>{t("Vaqt")}</Th><Th>{t("Muallif")}</Th><Th>{t("Amal")}</Th><Th>{t("Obyekt")}</Th><Th>{t("Oldingi → yangi qiymat")}</Th><Th>{t("Sabab")}</Th><Th>{t("Tasdiqlagan")}</Th><Th>{t("Xesh")}</Th></tr></thead>
+            <thead><tr><Th>#</Th><Th>{t("Vaqt")}</Th><Th>{t("Muallif")}</Th><Th>{t("Amal")}</Th><Th>{t("Obyekt")}</Th><Th>{t("Oldingi → yangi qiymat")}</Th><Th>{t("Sabab")}</Th><Th>{t("Tasdiqlagan")}</Th><Th>{t("Muhr")}</Th></tr></thead>
             <tbody>
               {rows.slice(0, limit).map((a) => {
                 const risky = a.action === "SCORE_MODIFIED" && (a.afterFinalization || !a.reason);

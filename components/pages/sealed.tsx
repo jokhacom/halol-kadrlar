@@ -125,7 +125,7 @@ function StepAnnounce({ c }: { c: SealedContest }) {
       <div className="space-y-5">
         <Card className="space-y-3 p-5">
           <p className="flex items-center gap-2 font-semibold"><Dices className="h-4 w-4 text-brand" />{L("Komissiya qur'a bilan", "Комиссия по жребию")}</p>
-          <p className="text-sm text-muted-foreground">{L("Kalitni tizim tasodifiy yaratadi. E'lon paytida faqat uning xeshi chiqadi, kalitning o‘zi qur'a vaqtida ochiladi. Shuning uchun kalitni oldindan hech kim bilmaydi va “kerakli” komissiyani tanlab bo‘lmaydi.", "Ключ генерирует система случайно. При объявлении публикуется только его хэш, сам ключ раскрывается в момент жребия. Поэтому заранее ключ не знает никто и подобрать «нужную» комиссию нельзя.")}</p>
+          <p className="text-sm text-muted-foreground">{L("Kalitni tizim tasodifiy yaratadi. E'lon paytida faqat uning muhri chiqadi, kalitning o‘zi qur'a vaqtida ochiladi. Shuning uchun kalitni oldindan hech kim bilmaydi va “kerakli” komissiyani tanlab bo‘lmaydi.", "Ключ генерирует система случайно. При объявлении публикуется только его печать, сам ключ раскрывается в момент жребия. Поэтому заранее ключ не знает никто и подобрать «нужную» комиссию нельзя.")}</p>
           <ul className="grid gap-1.5 text-sm">{c.pool.map((id) => (
             <li key={id} className={cn("flex items-center justify-between rounded-lg px-3 py-2", c.committee.includes(id) ? "bg-brand-50 font-medium dark:bg-brand/15" : "bg-muted/50 text-muted-foreground")}>
               <span>{evName(id)}</span>{c.committee.includes(id) ? <Badge>{L(`a'zo №${memberNo(c, id)}`, `член №${memberNo(c, id)}`)}</Badge> : <span className="text-xs">{L("pulda", "в пуле")}</span>}
@@ -138,7 +138,7 @@ function StepAnnounce({ c }: { c: SealedContest }) {
           <Card className="space-y-3 p-5">
             <p className="font-semibold">{L("Yangi tanlov e'lon qilish", "Объявить новый конкурс")}</p>
             <div><Label>{L("Lavozim", "Должность")}</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={L("Masalan: dispetcher", "Например: диспетчер")} /></div>
-            <p className="text-xs text-muted-foreground">{L("Qur'a kalitini tizim yaratadi: hozir faqat xeshi e'lon qilinadi, qur'a keyinroq alohida tugma bilan o‘tkaziladi.", "Ключ жребия создаёт система: сейчас публикуется только его хэш, жребий проводится позже отдельной кнопкой.")}</p>
+            <p className="text-xs text-muted-foreground">{L("Qur'a kalitini tizim yaratadi: hozir faqat uning muhri e'lon qilinadi, qur'a keyinroq alohida tugma bilan o‘tkaziladi.", "Ключ жребия создаёт система: сейчас публикуется только его печать, жребий проводится позже отдельной кнопкой.")}</p>
             <div><Label>{L("Savollar banki", "Банк вопросов")}</Label>
               <div className="space-y-1">{QUESTION_BANK.map((qq) => <label key={qq.id} className="flex items-start gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={qs.includes(qq.id)} onChange={(e) => setQs(e.target.checked ? [...qs, qq.id] : qs.filter((x) => x !== qq.id))} />{tx(qq.text)}</label>)}</div>
             </div>
@@ -162,10 +162,10 @@ function DrawProof({ c }: { c: SealedContest }) {
   const d = drawCheck(c);
   return (
     <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-xs">
-      {c.drawCommit && <p><span className="text-muted-foreground">{L("1. Kalit xeshi oldindan e'lon qilingan", "1. Хэш ключа опубликован заранее")}{c.commitAt && ` · ${fmtDateTime(c.commitAt)}`}:</span><br /><span className="break-all font-mono">{c.drawCommit}</span></p>}
+      {c.drawCommit && <p><span className="text-muted-foreground">{L("1. Kalit muhri oldindan e'lon qilingan", "1. Печать ключа опубликована заранее")}{c.commitAt && ` · ${fmtDateTime(c.commitAt)}`}:</span><br /><span className="break-all font-mono">{c.drawCommit}</span></p>}
       {d.drawn ? (<>
         <p><span className="text-muted-foreground">{L("2. Kalit qur'a vaqtida ochildi", "2. Ключ раскрыт в момент жребия")}{c.drawAt && ` · ${fmtDateTime(c.drawAt)}`}:</span><br /><span className="break-all font-mono">{c.drawSeed}</span></p>
-        <p className={cn("flex items-center gap-1.5 font-medium", d.ok ? "text-teal-700 dark:text-teal-300" : "text-red-600")}>{d.ok ? <BadgeCheck className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}{d.ok ? L("sha256(kalit) = e'lon qilingan xesh. Kalit almashtirilmagan.", "sha256(ключ) = опубликованный хэш. Ключ не подменён.") : L("Kalit xeshga mos emas!", "Ключ не совпадает с хэшем!")}</p>
+        <p className={cn("flex items-center gap-1.5 font-medium", d.ok ? "text-teal-700 dark:text-teal-300" : "text-red-600")}>{d.ok ? <BadgeCheck className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}{d.ok ? L("sha256(kalit) = e'lon qilingan muhr. Kalit almashtirilmagan.", "sha256(ключ) = опубликованная печать. Ключ не подменён.") : L("Kalit muhrga mos emas!", "Ключ не совпадает с печатью!")}</p>
       </>) : (
         <div className="space-y-2">
           <p className="text-muted-foreground">{L("2. Kalit hali sir. Qur'a o‘tkazilganda ochiladi.", "2. Ключ пока секретный. Он раскроется при жребии.")}</p>
@@ -552,7 +552,7 @@ export function ObserverPanel({ c }: { c: SealedContest }) {
       </Card>
       <Card className="space-y-3 p-5">
         <p className="flex items-center gap-2 font-semibold"><Fingerprint className="h-4 w-4 text-brand" />{L("Kunlik izni e'lon qilish", "Публикация отпечатка дня")}</p>
-        <p className="text-sm text-muted-foreground">{L("Har kuni oxirgi muhr xeshi universitet Telegram-kanalida e'lon qilinadi. Kimdir bazadan yozuvni o‘chirsa yoki o‘zgartirsa, iz mos kelmaydi — buni hamma ko‘radi. Bu blokcheyn emas, oddiy va bepul xesh-zanjir.", "Каждый день хэш последней печати публикуется в Telegram-канале вуза. Если кто-то удалит или изменит запись в базе, отпечаток не совпадёт — это увидят все. Это не блокчейн, а простая и бесплатная цепочка хэшей.")}</p>
+        <p className="text-sm text-muted-foreground">{L("Har kuni oxirgi muhr universitet Telegram-kanalida e'lon qilinadi. Kimdir bazadan yozuvni o‘chirsa yoki o‘zgartirsa, iz mos kelmaydi — buni hamma ko‘radi. Bu blokcheyn emas, oddiy va bepul muhrlar zanjiri.", "Каждый день последняя печать публикуется в Telegram-канале вуза. Если кто-то удалит или изменит запись в базе, отпечаток не совпадёт — это увидят все. Это не блокчейн, а простая и бесплатная цепочка печатей.")}</p>
         <pre className="whitespace-pre-wrap break-all rounded-lg bg-muted p-3 font-mono text-xs">{post}</pre>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => { try { navigator.clipboard.writeText(post); toast.show(L("Nusxalandi", "Скопировано")); } catch {} }}><Copy className="h-3.5 w-3.5" />{L("Telegram uchun nusxalash", "Скопировать для Telegram")}</Button>
