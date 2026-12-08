@@ -8,7 +8,7 @@ import { fnvHash } from "./rng";
 import { DEFAULT_TEST_TIME_LIMIT_SEC, scoreTest, TEST_QUESTIONS } from "./test-bank";
 import { DEMO_ASSESSMENTS, type AssessmentInput } from "./integrity";
 import { DEFAULT_METHODOLOGY, type Methodology } from "./methodology";
-import { commitSeed, demoContest, drawCommittee, hhImport, isRecused, newApplicationCode, newSeed, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type InterviewQ, type SealedContest } from "./sealed";
+import { commitSeed, demoContest, drawCommittee, hhImport, isRecused, newApplicationCode, newMeetingLink, newSeed, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type InterviewQ, type SealedContest } from "./sealed";
 import type {
   AccessLog, AppealStatus, AuditEntry, COIDeclaration, Candidate, CaseStatus, Competition, InterviewCriterion,
   InvestigationCase, Role, Stage, User, Weights,
@@ -44,6 +44,19 @@ interface PersistState {
   sealed: SealedContest;
 }
 
+type Mutation = (s: PersistState) => PersistState;
+export type SyncStatus = "connecting" | "shared" | "local";
+/** Fields that belong to this device only (who is logged in here); everything else is shared. */
+const LOCAL_KEYS = ["sessionUserId", "serverMode", "accessLogs"] as const;
+type SharedState = Omit<PersistState, (typeof LOCAL_KEYS)[number]>;
+function localPart(s: PersistState): Pick<PersistState, (typeof LOCAL_KEYS)[number]> {
+  return { sessionUserId: s.sessionUserId, serverMode: s.serverMode, accessLogs: s.accessLogs };
+}
+function sharedPart(s: PersistState): SharedState {
+  const { sessionUserId: _a, serverMode: _b, accessLogs: _c, ...rest } = s;
+  return rest;
+}
+
 function initialState(): PersistState {
   return {
     data: generateDemoData(),
@@ -69,6 +82,9 @@ export type ActionResult = { ok: true; message?: string } | { ok: false; error: 
 
 interface StoreApi extends PersistState {
   ready: boolean;
+  /** "shared": data is saved in the common database (Supabase); "local": only in this browser. */
+  sync: SyncStatus;
+  syncError: string | null;
   user: User | null;
   role: Role | null;
   results: Record<string, RiskResult>;
@@ -124,7 +140,9 @@ interface StoreApi extends PersistState {
   createSealed: (args: { titleRu: string; titleUz: string; questionIds: string[]; custom?: InterviewQ[] }) => ActionResult;
   drawSealed: () => ActionResult;
   importHh: (n?: number) => ActionResult & { count?: number };
-  registerSealed: (args: { fullName: string; district: string; employer: string }) => ActionResult & { code?: string };
+  registerSealed: (args: { fullName: string; district: string; employer: string; contact?: string }) => ActionResult & { code?: string };
+  scheduleInterview: (code: string, atIso: string, link?: string) => ActionResult;
+  markInviteSent: (code: string, via: "SMS" | "e-mail") => ActionResult;
   submitSealedTest: (code: string, correct: number, total: number, durationSec: number, meta?: { tabLeaves: number; timeouts: number; perQuestionSec: number }) => ActionResult & { score?: number };
   sealInterview: (code: string, answers: number[]) => ActionResult & { hash?: string };
   changeSeal: (code: string, answers: number[], reason: string) => ActionResult & { hash?: string };
@@ -185,16 +203,114 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  // Shared mode: when the server has Supabase configured, everything except this device's login lives in one shared row.
+  const [sync, setSync] = useState<SyncStatus>(STATIC_PREVIEW ? "local" : "connecting");
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const server = useRef<{ version: number; shared: SharedState } | null>(null);
+  const queue = useRef<Mutation[]>([]);
+  const flushing = useRef(false);
+  const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const rebase = useCallback(() => {
+    const srv = server.current;
+    if (!srv) return;
+    setState((cur) => queue.current.reduce((acc, fn) => fn(acc), { ...initialState(), ...srv.shared, ...localPart(cur) } as PersistState));
+  }, []);
+
+  const flush = useCallback(async () => {
+    if (flushing.current || !server.current) return;
+    flushing.current = true;
+    try {
+      for (let attempt = 0; queue.current.length && attempt < 8; attempt++) {
+        const srv = server.current!;
+        const fns = queue.current.slice();
+        const next = fns.reduce((acc, fn) => fn(acc), { ...initialState(), ...srv.shared, ...localPart(stateRef.current) } as PersistState);
+        const shared = sharedPart(next);
+        let res: Response;
+        try {
+          res = await fetch("/api/state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expected: srv.version, data: shared }) });
+        } catch {
+          setSyncError("Нет связи с сервером, повторю…");
+          setTimeout(() => void flush(), 3000);
+          return;
+        }
+        const body = await res.json().catch(() => ({}));
+        if (res.ok) {
+          server.current = { version: body.version, shared };
+          queue.current.splice(0, fns.length);
+          setSyncError(null);
+          rebase();
+        } else if (res.status === 409 && body.data) {
+          // Someone else saved first: take their version and re-apply our changes on top of it.
+          server.current = { version: body.version, shared: body.data };
+        } else {
+          setSyncError(body.error ?? `Ошибка сохранения (${res.status})`);
+          setTimeout(() => void flush(), 5000);
+          return;
+        }
+      }
+    } finally { flushing.current = false; }
+  }, [rebase]);
+
+  const pull = useCallback(async () => {
+    if (!server.current || queue.current.length || flushing.current) return;
+    try {
+      const res = await fetch(`/api/state?v=${server.current.version}`, { cache: "no-store" });
+      const body = await res.json();
+      if (!res.ok) { setSyncError(body.error ?? `Ошибка (${res.status})`); return; }
+      setSyncError(null);
+      if (body.data && body.version !== server.current.version && !queue.current.length) {
+        server.current = { version: body.version, shared: body.data };
+        rebase();
+      }
+    } catch {}
+  }, [rebase]);
+
   useEffect(() => {
+    let local: PersistState | null = null;
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        setState({ ...initialState(), ...parsed, riskConfig: { ...DEFAULT_RISK_CONFIG, ...(parsed.riskConfig ?? {}) } });
+        local = { ...initialState(), ...parsed, riskConfig: { ...DEFAULT_RISK_CONFIG, ...(parsed.riskConfig ?? {}) } };
+        setState(local!);
       }
     } catch {}
-    setReady(true);
-  }, []);
+    if (STATIC_PREVIEW) { setReady(true); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/state?v=-1", { cache: "no-store" });
+        const body = await res.json();
+        if (cancelled) return;
+        if (!body.configured) { setSync("local"); return; }
+        if (!res.ok) { setSync("shared"); setSyncError(body.error ?? "Ошибка базы"); return; }
+        setSync("shared");
+        const loc = localPart(local ?? stateRef.current);
+        if (body.data) {
+          server.current = { version: body.version, shared: body.data };
+          setState({ ...initialState(), ...body.data, riskConfig: { ...DEFAULT_RISK_CONFIG, ...(body.data.riskConfig ?? {}) }, ...loc });
+        } else {
+          // Empty database: the first visitor seeds it with the fresh demo data.
+          server.current = { version: 0, shared: sharedPart(initialState()) };
+          setState({ ...initialState(), ...loc });
+          queue.current.push((x) => x);
+          void flush();
+        }
+      } catch { if (!cancelled) setSync("local"); }
+      finally { if (!cancelled) setReady(true); }
+    })();
+    return () => { cancelled = true; };
+  }, [flush]);
+
+  useEffect(() => {
+    if (sync !== "shared") return;
+    const id = setInterval(() => { if (document.visibilityState === "visible") void pull(); }, 4000);
+    const onFocus = () => void pull();
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(id); window.removeEventListener("focus", onFocus); };
+  }, [sync, pull]);
+
   useEffect(() => {
     if (!ready) return;
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
@@ -204,7 +320,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const role = user?.role ?? null;
   const allows = useCallback((p: Permission) => can(role, p), [role]);
 
-  const mutate = useCallback((fn: (s: PersistState) => PersistState) => setState((s) => fn(s)), []);
+  const mutate = useCallback((fn: Mutation) => {
+    setState((s) => fn(s));
+    if (!server.current) return;
+    queue.current.push(fn);
+    if (flushTimer.current) clearTimeout(flushTimer.current);
+    flushTimer.current = setTimeout(() => void flush(), 250);
+  }, [flush]);
 
   const appendAudit = (s: PersistState, entries: RawAudit[]): PersistState => {
     const last = s.data.audit[s.data.audit.length - 1];
@@ -256,6 +378,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ...state,
     myCandidates,
     ready,
+    sync,
+    syncError,
     user,
     role,
     results,
@@ -558,7 +682,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     reset() {
       const keep = stateRef.current.sessionUserId;
-      setState({ ...initialState(), sessionUserId: keep });
+      mutate(() => ({ ...initialState(), sessionUserId: keep }));
     },
 
     async register({ fullName, username, password }) {
@@ -761,14 +885,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ]));
       return { ok: true, count: fresh.length };
     },
-    registerSealed({ fullName, district, employer }) {
+    registerSealed({ fullName, district, employer, contact }) {
       const c = stateRef.current.sealed;
       const name = fullName.trim().replace(/\s+/g, " ");
       if (name.split(" ").length < 2 || name.length > 80) return deny("Ism va familiyani kiriting.");
       if (c.stage === "revealed") return deny("Tanlov yakunlangan.");
       const code = newApplicationCode(c.id, c.candidates.map((x) => x.code));
       const ts = now();
-      const cand = { code, fullName: name, surname: name.split(" ")[1] ?? "", district: district.trim(), employer: employer.trim(), userId: user?.id, registeredAt: ts };
+      const ct = (contact ?? "").trim();
+      if (ct && !/^\+?[0-9 ()-]{7,20}$/.test(ct) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ct)) return deny("Telefon yoki e-mailni to‘g‘ri kiriting.");
+      const cand = { code, fullName: name, surname: name.split(" ")[1] ?? "", district: district.trim(), employer: employer.trim(), userId: user?.id, registeredAt: ts, ...(ct ? { contact: ct } : {}) };
       const a = actor();
       mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, candidates: [...st.sealed.candidates, cand] } }, [{ ...a, ...(a.actorId === "anon" ? { actorName: code, role: "candidate" as const } : {}), ts, action: "APPLICATION_SUBMITTED", field: c.id, newValue: code }]));
       return { ok: true, code };
@@ -812,6 +938,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const a = actor();
       mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, seals: [...st.sealed.seals, seal] } }, [{ ...a, ts: seal.ts, action: "SCORE_MODIFIED", field: `Suhbat ${code} (muhrdan keyin)`, oldValue: `${toPct(old.answers)}`, newValue: `${toPct(answers)}`, reason: reason.trim(), afterFinalization: c.stage === "revealed" }]));
       return { ok: true, hash: seal.hash };
+    },
+    scheduleInterview(code, atIso, link) {
+      const c = stateRef.current.sealed;
+      const eid = user ? USER_EVALUATOR[user.id] : undefined;
+      if (!(role === "admin" || (eid && c.committee.includes(eid)))) return deny("Vaqtni komissiya a'zosi yoki administrator belgilaydi.");
+      const cand = c.candidates.find((x) => x.code === code);
+      if (!cand) return deny("Kod topilmadi.");
+      if (c.stage === "revealed") return deny("Tanlov yakunlangan.");
+      const at = new Date(atIso);
+      if (Number.isNaN(at.getTime())) return deny("Sana va vaqtni tanlang.");
+      if (at.getTime() < Date.now() - 5 * 60000) return deny("O‘tib ketgan vaqtni tanlab bo‘lmaydi.");
+      const own = (link ?? "").trim();
+      if (own && !/^https:\/\/\S+$/.test(own)) return deny("Havola https:// bilan boshlanishi kerak.");
+      const ts = now();
+      const meet = own || cand.interview?.link || newMeetingLink(c.id);
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, candidates: st.sealed.candidates.map((x) => (x.code === code ? { ...x, interview: { at: at.toISOString(), link: meet, by: a.actorName, setAt: ts } } : x)) } }, [
+        { ...a, ts, action: "INTERVIEW_SCHEDULED", field: `${c.id} · ${code}`, oldValue: cand.interview?.at, newValue: at.toISOString() },
+      ]));
+      return { ok: true, message: "Suhbat vaqti belgilandi." };
+    },
+    markInviteSent(code, via) {
+      if (role !== "admin") return deny("Faqat administrator.");
+      const c = stateRef.current.sealed;
+      const cand = c.candidates.find((x) => x.code === code);
+      if (!cand?.interview) return deny("Avval suhbat vaqtini belgilang.");
+      const ts = now();
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, candidates: st.sealed.candidates.map((x) => (x.code === code && x.interview ? { ...x, interview: { ...x.interview, sentAt: ts, sentVia: via } } : x)) } }, [
+        { ...a, ts, action: "INVITES_SENT", field: `${c.id} · ${code}`, newValue: `Suhbatga taklif (${via})` },
+      ]));
+      return { ok: true };
     },
     revealSealed() {
       if (!can(role, "settings:manage")) return deny("Ismlarni faqat administrator ochadi.");

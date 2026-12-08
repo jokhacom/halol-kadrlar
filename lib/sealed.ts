@@ -47,6 +47,10 @@ export interface Evaluator { id: string; name: string; surname: string; district
 export interface SealedCandidate {
   code: string; fullName: string; surname: string; district: string; employer: string; userId?: string;
   registeredAt: string;
+  /** phone or e-mail for the interview invitation (seen by admin/HR only, never by the committee) */
+  contact?: string;
+  /** online interview: time, meeting link; sentAt/sentVia when the invitation was sent to the contact */
+  interview?: { at: string; link: string; by: string; setAt: string; sentAt?: string; sentVia?: "SMS" | "e-mail" };
   /** tabLeaves: how many times the candidate left the test page; timeouts: questions whose timer ran out. */
   test?: { score: number; correct: number; total: number; durationSec: number; at: string; tabLeaves?: number; timeouts?: number; perQuestionSec?: number };
 }
@@ -272,4 +276,20 @@ export function demoContest(): SealedContest {
     ],
     seals: [], stage: "interview", weights: { test: 40, interview: 60 },
   };
+}
+
+/** A fresh online-meeting room (Jitsi Meet: free, opens in the browser, no install needed). */
+export function newMeetingLink(contestId: string): string {
+  return `https://meet.jit.si/HalolKadrlar-${contestId.replace(/[^A-Za-z0-9]/g, "")}-${randomSalt().slice(0, 10)}`;
+}
+
+/** Text of the invitation the candidate receives by SMS / e-mail. */
+export function inviteText(c: SealedContest, cand: SealedCandidate, lang: "ru" | "uz"): string {
+  const iv = cand.interview;
+  if (!iv) return "";
+  const d = new Date(iv.at);
+  const when = d.toLocaleString(lang === "ru" ? "ru-RU" : "uz-UZ", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" });
+  return lang === "ru"
+    ? `HALOL KADRLAR: собеседование по конкурсу «${c.title.ru}» — ${when} (Ташкент). Ссылка на встречу: ${iv.link}`
+    : `HALOL KADRLAR: «${c.title.uz}» tanlovi bo‘yicha suhbat — ${when} (Toshkent). Uchrashuv havolasi: ${iv.link}`;
 }

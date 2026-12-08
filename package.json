@@ -12,10 +12,12 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@types/pg": "^8.23.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "lucide-react": "1.75.0",
     "next": "15.5.29",
+    "pg": "^8.23.1",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "recharts": "2.15.4",

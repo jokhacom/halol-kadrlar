@@ -40,6 +40,10 @@ export function toCyrillic(text: string): string {
 }
 
 const RU: Record<string, string> = {
+  "Umumiy baza": "Общая база",
+  "Ma'lumotlar Supabase bazasida saqlanadi va barcha qurilmalarda ko‘rinadi.": "Данные хранятся в базе Supabase и видны на всех устройствах.",
+  "Hisob umumiy bazada saqlanadi: istalgan qurilmadan kira olasiz.": "Аккаунт хранится в общей базе: входить можно с любого устройства.",
+  "Demo hisob faqat shu brauzerda saqlanadi.": "Демо-аккаунт хранится только в этом браузере.",
   "Bosh sahifa": "Главная", Dashboard: "Дашборд", Tanlovlar: "Конкурсы", Nomzodlar: "Кандидаты",
   "AI Xavf tahlili": "AI анализ рисков", "Tekshiruv markazi": "Центр проверок", "Tanlov simulyatori": "Симулятор конкурса",
   "Shaffoflik tarixi": "История прозрачности", Hisobotlar: "Отчёты", Sozlamalar: "Настройки", Baholash: "Оценивание",
