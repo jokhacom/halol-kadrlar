@@ -1149,6 +1149,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!canDo("settings:manage")) return deny("Ismlarni faqat administrator ochadi.");
       const c = stateRef.current.sealed;
       const missing = c.candidates.filter((cand) => c.committee.filter((e) => !isRecused(c, cand.code, e)).some((e) => !c.seals.some((s) => s.code === cand.code && s.evaluatorId === e)));
+      if (!c.committee.length) return deny("Avval qur'a o‘tkazing: komissiya hali tuzilmagan.");
+      if (!c.candidates.length || c.candidates.some((cand) => !c.seals.some((s) => s.code === cand.code))) return deny("Ismlarni ochib bo‘lmaydi: hali hech kim baholanmagan.");
       if (missing.length) return deny(`Hali muhrlanmagan baholar bor: ${missing.map((m) => m.code).join(", ")}`);
       const ts = now();
       const a = actor();

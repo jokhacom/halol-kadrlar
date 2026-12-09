@@ -619,7 +619,7 @@ function StepResult({ c }: { c: SealedContest }) {
             <tr key={r.cand.code} className={isCandidate && me?.code === r.cand.code ? "bg-brand-50 dark:bg-brand/15" : ""}>
               <Td className="font-semibold">{r.total != null ? i + 1 : "—"}</Td>
               <Td className="whitespace-nowrap font-mono">{shown(r.cand.code)}{isCandidate && me?.code === r.cand.code && <Badge className="ml-2">{L("siz", "вы")}</Badge>}</Td>
-              <Td>{revealed ? r.cand.fullName : <span className="flex items-center gap-1 text-muted-foreground"><EyeOff className="h-3.5 w-3.5" />{L("yashirin", "скрыто")}</span>}</Td>
+              <Td>{revealed && r.cand.fullName ? r.cand.fullName : <span className="flex items-center gap-1 text-muted-foreground"><EyeOff className="h-3.5 w-3.5" />{L("yashirin", "скрыто")}</span>}</Td>
               <Td className="text-right tabular-nums">{r.cand.test ? r.test : "—"}</Td>
               <Td className="text-right tabular-nums">{r.interview ?? "—"}</Td>
               <Td className="text-right text-lg font-bold tabular-nums">{r.total ?? "—"}</Td>

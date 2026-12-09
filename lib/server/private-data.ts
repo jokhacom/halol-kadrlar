@@ -75,7 +75,9 @@ export function viewFor(stored: Obj, pii: Pii, viewerId: string | null): Obj {
     // Conflict-of-interest by surname is computed here, so the browser never needs the surname itself.
     if (p.surname) c.coiSurname = members.filter((m) => str(m.surname) && stem(String(m.surname)) === stem(p.surname!)).map((m) => String(m.id));
     if (p.contact) c.contactVia = p.contact.includes("@") ? "e-mail" : "SMS";
-    if (revealed && p.fullName) c.fullName = p.fullName;
+    // Names come back only for a revealed contest, and only for applications the committee actually scored.
+    const scored = sealed && Array.isArray(sealed.seals) && (sealed.seals as Obj[]).some((x) => x.code === code);
+    if (revealed && scored && p.fullName) c.fullName = p.fullName;
     if (viewerId && p.userId === viewerId) Object.assign(c, { fullName: p.fullName ?? "", surname: p.surname ?? "", ...(p.contact ? { contact: p.contact } : {}) });
   }
   if (viewerId) for (const u of usersOf(clean)) if (u.id === viewerId) {
