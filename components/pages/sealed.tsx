@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useL, useTx } from "@/components/method-test";
 import { Badge, Button, Card, Input, Label, Table, Tabs, Td, Textarea, Th, useToast } from "@/components/ui/primitives";
 import { useNavigate, useQuery } from "@/lib/nav";
-import { customQuestion, coiFlags, evaluatorName, inviteText, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type InterviewQ, type SealedCandidate, type SealedContest } from "@/lib/sealed";
+import { customQuestion, coiFlags, evaluatorName, inviteText, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, maskContact, maskName, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type InterviewQ, type SealedCandidate, type SealedContest } from "@/lib/sealed";
 import { useSlogan } from "@/lib/i18n";
 import { DEMO_PASSWORD, useStore } from "@/lib/store";
 import { TEST_QUESTIONS } from "@/lib/test-bank";
@@ -526,6 +526,9 @@ function ApplicantsCard({ c }: { c: SealedContest }) {
   const L = useL();
   const ru = L("uz", "ru") === "ru";
   if (!s.allows("settings:manage")) return null;
+  // Names and contacts stay hidden until the results are revealed: an admin who knows who is behind
+  // a code could pass it to the committee. The SMS/e-mail button still uses the real contact.
+  const open = c.stage === "revealed";
   return (
     <Card className="space-y-3 p-5 lg:col-span-2">
       <p className="flex items-center gap-2 font-semibold"><Users className="h-4 w-4 text-brand" />{L(`Arizalar (${c.candidates.length})`, `Заявки (${c.candidates.length})`)}</p>
@@ -543,8 +546,8 @@ function ApplicantsCard({ c }: { c: SealedContest }) {
               return (
                 <tr key={x.code}>
                   <Td className="font-mono text-xs">{x.code}</Td>
-                  <Td>{x.fullName}</Td>
-                  <Td className="text-xs">{x.contact ?? "—"}</Td>
+                  <Td>{open ? x.fullName : <span className="flex items-center gap-1 text-muted-foreground" title={L("Ism natijalar ochilgandan keyin ko‘rinadi", "Имя будет видно после раскрытия итогов")}><EyeOff className="h-3.5 w-3.5" />{maskName(x.fullName)}</span>}</Td>
+                  <Td className="text-xs">{!x.contact ? "—" : open ? x.contact : maskContact(x.contact)}</Td>
                   <Td>{x.test ? x.test.score : <span className="text-muted-foreground">—</span>}</Td>
                   <Td className="text-xs">{iv ? whenText(iv.at, ru) : <span className="text-muted-foreground">{L("belgilanmagan", "не назначено")}</span>}</Td>
                   <Td>{href ? (
@@ -556,7 +559,7 @@ function ApplicantsCard({ c }: { c: SealedContest }) {
           </Table>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">{L("Tugma telefoningizda SMS yoki pochta ilovasini tayyor matn bilan ochadi. Havola nomzod kabinetida ham turadi. Komissiya bu ro‘yxatni ko‘rmaydi: unda faqat kodlar.", "Кнопка откроет SMS или почту на вашем устройстве с готовым текстом. Ссылка также есть в кабинете кандидата. Комиссия этот список не видит: у неё только коды.")}</p>
+      <p className="text-xs text-muted-foreground">{L(open ? "Natijalar ochildi, shuning uchun ism va aloqa to‘liq ko‘rinadi." : "F.I.Sh. va telefon natijalar ochilguncha yashirin: kod ortida kim turganini hech kim bilmaydi va komissiyaga yetkaza olmaydi. SMS / e-mail tugmasi baribir nomzodning haqiqiy raqamiga tayyor matn bilan yuboradi. Havola nomzod kabinetida ham turadi.", open ? "Итоги раскрыты, поэтому имя и контакт видны полностью." : "ФИО и телефон скрыты до раскрытия итогов: никто не знает, кто стоит за кодом, и не может передать это комиссии. Кнопка SMS / e-mail всё равно отправит готовый текст на настоящий номер кандидата. Ссылка также есть в кабинете кандидата.")}</p>
     </Card>
   );
 }
