@@ -1,10 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { readRow, readVersion, sharedConfigured, SharedError, writeRow } from "@/lib/server/shared-state";
+import { cookies } from "next/headers";
+import { readPrivate, readRow, readVersion, sharedConfigured, SharedError, writePrivate, writeRow } from "@/lib/server/shared-state";
+import { absorb, emptyPii, readUser, USER_COOKIE, viewFor, type Pii } from "@/lib/server/private-data";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const MAX_BYTES = 4_000_000;
+
+const viewer = async () => readUser((await cookies()).get(USER_COOKIE)?.value);
+const loadPii = async (): Promise<Pii> => { const p = await readPrivate<Pii>(); return { ...emptyPii(), ...(p ?? {}) }; };
+
+/** Names, contacts and password hashes are cut out: see lib/server/private-data.ts. */
+async function shown(row: { version: number; data: unknown | null }) {
+  if (!row.data || typeof row.data !== "object") return row;
+  return { version: row.version, data: viewFor(row.data as Record<string, unknown>, await loadPii(), await viewer()) };
+}
 
 function fail(e: unknown) {
   const status = e instanceof SharedError ? e.status : 500;
@@ -21,7 +32,7 @@ export async function GET(req: NextRequest) {
       if (version === have) return NextResponse.json({ configured: true, version });
     }
     const row = await readRow();
-    return NextResponse.json({ configured: true, ...row });
+    return NextResponse.json({ configured: true, ...(await shown(row)) });
   } catch (e) { return fail(e); }
 }
 
@@ -35,8 +46,12 @@ export async function POST(req: NextRequest) {
     const expected = Number(body.expected);
     const d = body.data as Record<string, unknown> | null;
     if (!Number.isInteger(expected) || expected < 0 || !d || typeof d !== "object" || !d.data || !d.sealed) return NextResponse.json({ error: "bad request" }, { status: 400 });
-    const version = await writeRow(expected, d);
-    if (version == null) return NextResponse.json({ conflict: true, ...(await readRow()) }, { status: 409 });
+    // Keep what this browser sent about identities in the private row; the public row gets the state without them.
+    const pii = await loadPii();
+    const stripped = absorb(d, pii);
+    await writePrivate(pii);
+    const version = await writeRow(expected, stripped);
+    if (version == null) return NextResponse.json({ conflict: true, ...(await shown(await readRow())) }, { status: 409 });
     return NextResponse.json({ version });
   } catch (e) { return fail(e); }
 }

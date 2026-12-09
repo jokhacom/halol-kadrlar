@@ -59,7 +59,7 @@ function UsersTab() {
               const locked = u.id === s.user?.id || u.id === SUPERADMIN_ID || (u.role === "admin" && !s.superadmin && s.live);
               return (
               <tr key={u.id}>
-                <Td className="font-medium">{u.fullName}{u.id === s.user?.id && <Badge className="ml-2">{t("Siz")}</Badge>}{u.id === SUPERADMIN_ID && <Badge variant="neutral" className="ml-2">{t("Superadministrator")}</Badge>}</Td>
+                <Td className="font-medium">{u.fullName || <span className="text-muted-foreground">{t("Nomzod")}</span>}{u.id === s.user?.id && <Badge className="ml-2">{t("Siz")}</Badge>}{u.id === SUPERADMIN_ID && <Badge variant="neutral" className="ml-2">{t("Superadministrator")}</Badge>}</Td>
                 <Td className="font-mono text-xs">{u.username}</Td>
                 <Td><Select value={u.role} disabled={locked} onChange={(e) => r(s.setUserRole(u.id, e.target.value as Role))}>{roleChoices(u.role).map((x) => <option key={x} value={x}>{t(ROLE_LABEL[x])}</option>)}</Select></Td>
                 <Td>{u.active ? <Badge variant="teal">{t("Faol")}</Badge> : <Badge variant="red">{t("Bloklangan")}</Badge>}</Td>

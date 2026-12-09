@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useL, useTx } from "@/components/method-test";
 import { Badge, Button, Card, Input, Label, Table, Tabs, Td, Textarea, Th, useToast } from "@/components/ui/primitives";
 import { useNavigate, useQuery } from "@/lib/nav";
-import { customQuestion, coiFlags, evaluatorName, inviteText, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, maskContact, maskName, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type InterviewQ, type SealedCandidate, type SealedContest } from "@/lib/sealed";
+import { customQuestion, coiFlags, evaluatorName, inviteText, currentSeals, drawCheck, favorFlags, fingerprint, hhGap, isRecused, maskCode, QUESTION_BANK, ranking, receipt, sealScore, verifyChain, type InterviewQ, type SealedCandidate, type SealedContest } from "@/lib/sealed";
 import { useSlogan } from "@/lib/i18n";
 import { DEMO_PASSWORD, useStore } from "@/lib/store";
 import { TEST_QUESTIONS } from "@/lib/test-bank";
@@ -520,38 +520,54 @@ function MyInterview({ cand }: { cand: SealedCandidate }) {
   );
 }
 
-/** Admin (HR) view: every application in one list, interview times and sending the invitation. */
+/** Admin (HR) view: every application in one list, by code only. Name and contact are never shown here. */
 function ApplicantsCard({ c }: { c: SealedContest }) {
   const s = useStore();
   const L = useL();
+  const toast = useToast();
   const ru = L("uz", "ru") === "ru";
+  const [busy, setBusy] = useState<string | null>(null);
   if (!s.allows("settings:manage")) return null;
-  // Names and contacts stay hidden until the results are revealed: an admin who knows who is behind
-  // a code could pass it to the committee. The SMS/e-mail button still uses the real contact.
-  const open = c.stage === "revealed";
+  // Live site: the browser has no phone or e-mail at all. The server returns the SMS / e-mail link
+  // for this code and the page opens it at once, without showing the number.
+  const send = async (x: SealedCandidate) => {
+    const text = inviteText(c, x, ru ? "ru" : "uz");
+    if (!s.live) {
+      if (!x.contact) return;
+      const isMail = x.contact.includes("@");
+      s.markInviteSent(x.code, isMail ? "e-mail" : "SMS");
+      window.location.href = isMail
+        ? `mailto:${encodeURIComponent(x.contact)}?subject=${encodeURIComponent("HALOL KADRLAR")}&body=${encodeURIComponent(text)}`
+        : `sms:${x.contact.replace(/[^0-9+]/g, "")}?body=${encodeURIComponent(text)}`;
+      return;
+    }
+    setBusy(x.code);
+    try {
+      const res = await fetch("/api/contact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: x.code, text }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.href) { toast.show(body.error ?? L("Yuborib bo‘lmadi", "Не удалось отправить"), "err"); return; }
+      s.markInviteSent(x.code, body.via === "e-mail" ? "e-mail" : "SMS");
+      window.location.href = body.href;
+    } catch { toast.show(L("Server bilan aloqa yo‘q", "Нет связи с сервером"), "err"); }
+    finally { setBusy(null); }
+  };
   return (
     <Card className="space-y-3 p-5 lg:col-span-2">
       <p className="flex items-center gap-2 font-semibold"><Users className="h-4 w-4 text-brand" />{L(`Arizalar (${c.candidates.length})`, `Заявки (${c.candidates.length})`)}</p>
       {c.candidates.length === 0 ? <p className="text-sm text-muted-foreground">{L("Hali ariza yo‘q.", "Заявок пока нет.")}</p> : (
         <div className="overflow-x-auto">
           <Table>
-            <thead><tr><Th>{L("Kod", "Код")}</Th><Th>{L("Nomzod", "Кандидат")}</Th><Th>{L("Aloqa", "Контакт")}</Th><Th>{L("Test", "Тест")}</Th><Th>{L("Suhbat", "Собеседование")}</Th><Th>{L("Taklif", "Приглашение")}</Th></tr></thead>
+            <thead><tr><Th>{L("Kod", "Код")}</Th><Th>{L("Test", "Тест")}</Th><Th>{L("Suhbat", "Собеседование")}</Th><Th>{L("Taklif", "Приглашение")}</Th></tr></thead>
             <tbody>{c.candidates.map((x) => {
               const iv = x.interview;
-              const text = inviteText(c, x, ru ? "ru" : "uz");
-              const isMail = !!x.contact && x.contact.includes("@");
-              const href = !x.contact || !iv ? null : isMail
-                ? `mailto:${encodeURIComponent(x.contact)}?subject=${encodeURIComponent("HALOL KADRLAR")}&body=${encodeURIComponent(text)}`
-                : `sms:${x.contact.replace(/[^0-9+]/g, "")}?body=${encodeURIComponent(text)}`;
+              const via = x.contactVia ?? (x.contact ? (x.contact.includes("@") ? "e-mail" : "SMS") : undefined);
               return (
                 <tr key={x.code}>
                   <Td className="font-mono text-xs">{x.code}</Td>
-                  <Td>{open ? x.fullName : <span className="flex items-center gap-1 text-muted-foreground" title={L("Ism natijalar ochilgandan keyin ko‘rinadi", "Имя будет видно после раскрытия итогов")}><EyeOff className="h-3.5 w-3.5" />{maskName(x.fullName)}</span>}</Td>
-                  <Td className="text-xs">{!x.contact ? "—" : open ? x.contact : maskContact(x.contact)}</Td>
                   <Td>{x.test ? x.test.score : <span className="text-muted-foreground">—</span>}</Td>
                   <Td className="text-xs">{iv ? whenText(iv.at, ru) : <span className="text-muted-foreground">{L("belgilanmagan", "не назначено")}</span>}</Td>
-                  <Td>{href ? (
-                    <a href={href} onClick={() => s.markInviteSent(x.code, isMail ? "e-mail" : "SMS")}><Button size="sm" variant={iv?.sentAt ? "outline" : "default"}>{isMail ? <Mail className="h-4 w-4" /> : <MessageSquare className="h-4 w-4" />}{iv?.sentAt ? L("Qayta yuborish", "Отправить ещё раз") : isMail ? "E-mail" : "SMS"}</Button></a>
+                  <Td>{iv && via ? (
+                    <Button size="sm" disabled={busy === x.code} variant={iv.sentAt ? "outline" : "default"} onClick={() => void send(x)}>{via === "e-mail" ? <Mail className="h-4 w-4" /> : <MessageSquare className="h-4 w-4" />}{iv.sentAt ? L("Qayta yuborish", "Отправить ещё раз") : via}</Button>
                   ) : <span className="text-xs text-muted-foreground">{iv ? L("aloqa yo‘q", "нет контакта") : "—"}</span>}</Td>
                 </tr>
               );
@@ -559,7 +575,8 @@ function ApplicantsCard({ c }: { c: SealedContest }) {
           </Table>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">{L(open ? "Natijalar ochildi, shuning uchun ism va aloqa to‘liq ko‘rinadi." : "F.I.Sh. va telefon natijalar ochilguncha yashirin: kod ortida kim turganini hech kim bilmaydi va komissiyaga yetkaza olmaydi. SMS / e-mail tugmasi baribir nomzodning haqiqiy raqamiga tayyor matn bilan yuboradi. Havola nomzod kabinetida ham turadi.", open ? "Итоги раскрыты, поэтому имя и контакт видны полностью." : "ФИО и телефон скрыты до раскрытия итогов: никто не знает, кто стоит за кодом, и не может передать это комиссии. Кнопка SMS / e-mail всё равно отправит готовый текст на настоящий номер кандидата. Ссылка также есть в кабинете кандидата.")}</p>
+      <p className="text-xs text-muted-foreground">{L("Arizalar faqat kod bilan ko‘rinadi: F.I.Sh. va telefon raqami serverda yopiq saqlanadi va brauzerga umuman yuborilmaydi. Shuning uchun kod ortida kim turganini administrator ham, komissiya ham bilmaydi. SMS / e-mail tugmasi taklifni nomzodning haqiqiy raqamiga tayyor matn bilan yuboradi, raqamni ko‘rsatmaydi. Ismlar faqat natijalar ochilgandan keyin “Natijalar”da chiqadi.", "Заявки видны только по коду: ФИО и телефон хранятся на сервере закрыто и в браузер вообще не передаются. Поэтому, кто стоит за кодом, не знает ни администратор, ни комиссия. Кнопка SMS / e-mail отправит приглашение на настоящий номер кандидата с готовым текстом, не показывая номер. Имена появятся только во вкладке «Итоги» после раскрытия.")}</p>
+      {toast.node}
     </Card>
   );
 }

@@ -53,6 +53,10 @@ export interface SealedCandidate {
   interview?: { at: string; link: string; by: string; setAt: string; sentAt?: string; sentVia?: "SMS" | "e-mail" };
   /** tabLeaves: how many times the candidate left the test page; timeouts: questions whose timer ran out. */
   test?: { score: number; correct: number; total: number; durationSec: number; at: string; tabLeaves?: number; timeouts?: number; perQuestionSec?: number };
+  /** Live site, filled in by the server (the browser gets no name or contact before the reveal):
+   * committee members with the same surname, and how the invitation can be sent. */
+  coiSurname?: string[];
+  contactVia?: "SMS" | "e-mail";
 }
 export interface Seal {
   id: string; code: string; evaluatorId: string; answers: number[]; ts: string; version: number;
@@ -146,28 +150,6 @@ export function maskCode(code: string, keep = 2): string {
   return pre + "•".repeat(Math.max(0, body.length - keep)) + body.slice(-keep);
 }
 
-/**
- * Name as staff see it before the results are revealed: only initials ("M*** J***").
- * The length of each word is hidden too, so a name cannot be guessed from it.
- */
-export function maskName(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return parts.length ? parts.map((w) => w[0].toUpperCase() + "***").join(" ") : "—";
-}
-
-/** Phone or e-mail as staff see it before the reveal: "+998 90 *** ** 34", "m***@gmail.com". */
-export function maskContact(contact: string): string {
-  const v = contact.trim();
-  if (v.includes("@")) {
-    const [user, domain] = [v.slice(0, v.indexOf("@")), v.slice(v.indexOf("@") + 1)];
-    return (user[0] ?? "") + "***@" + domain;
-  }
-  const d = v.replace(/\D/g, "");
-  if (d.length < 4) return "***";
-  const last = d.slice(-2);
-  return d.startsWith("998") && d.length >= 12 ? `+998 ${d.slice(3, 5)} *** ** ${last}` : `*** ** ${last}`;
-}
-
 /** Commit–reveal lottery: the key is random, its hash is published before anyone knows the key. */
 export const commitSeed = (seed: string) => sha256(seed);
 export const newSeed = () => randomSalt();
@@ -236,7 +218,7 @@ export function coiFlags(c: SealedContest): CoiFlag[] {
     if (!e) continue;
     const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
     const stem = (s: string) => s.toLowerCase().replace(/(ova|ov|eva|ev|a)$/, "");
-    if (cand.surname && e.surname && stem(cand.surname) === stem(e.surname)) out.push({ code: cand.code, evaluatorId: eid, field: t("Одинаковая фамилия", "Bir xil familiya"), value: e.surname });
+    if ((cand.surname && e.surname && stem(cand.surname) === stem(e.surname)) || cand.coiSurname?.includes(eid)) out.push({ code: cand.code, evaluatorId: eid, field: t("Одинаковая фамилия", "Bir xil familiya"), value: e.surname });
     else if (cand.employer && e.employer && same(cand.employer, e.employer)) out.push({ code: cand.code, evaluatorId: eid, field: t("Общее прошлое место работы", "Umumiy oldingi ish joyi"), value: e.employer });
     else if (cand.district && e.district && same(cand.district, e.district)) out.push({ code: cand.code, evaluatorId: eid, field: t("Один район проживания", "Bir yashash tumani"), value: e.district });
   }

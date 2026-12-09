@@ -1,41 +1,15 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { clearFailures, rateLimited, recordFailure } from "@/lib/server/auth";
+import { clean, cfg, COOKIE, same, sign, superadminFromCookie, TTL_MS } from "@/lib/server/superadmin";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/**
- * The one superadministrator. E-mail and password live only in the server's environment
- * (SUPERADMIN_EMAIL, SUPERADMIN_PASSWORD in Vercel), never in the public code or the shared database.
- */
-const COOKIE = "hk_sa";
-const TTL_MS = 12 * 60 * 60 * 1000;
-// Tolerate what people paste into the Vercel form: spaces, line breaks, surrounding quotes.
-const clean = (v: string | undefined) => (v ?? "").trim().replace(/^(["'])(.*)\1$/s, "$2").trim();
-const cfg = () => {
-  const email = clean(process.env.SUPERADMIN_EMAIL).toLowerCase();
-  const password = clean(process.env.SUPERADMIN_PASSWORD);
-  return email && password ? { email, password } : null;
-};
-// The key depends on the password, so the cookie can't be forged even with the public demo SESSION_SECRET.
-const key = (c: { email: string; password: string }) => createHash("sha256").update(`hk-sa:${c.email}:${c.password}:${process.env.SESSION_SECRET ?? ""}`).digest();
-const sign = (c: { email: string; password: string }, payload: string) => createHmac("sha256", key(c)).update(payload).digest("base64url");
-const same = (a: string, b: string) => { const x = createHash("sha256").update(a).digest(); const y = createHash("sha256").update(b).digest(); return timingSafeEqual(x, y); };
-
 /** Is this browser logged in as the superadmin? `configured` says whether the server sees both env vars (no values are revealed). */
 export async function GET() {
-  const c = cfg();
-  const configured = { configured: !!c, emailSet: !!clean(process.env.SUPERADMIN_EMAIL), passwordSet: !!clean(process.env.SUPERADMIN_PASSWORD) };
-  const raw = (await cookies()).get(COOKIE)?.value;
-  if (!c || !raw) return NextResponse.json({ superadmin: false, ...configured });
-  const [payload, sig] = raw.split(".");
-  if (!payload || !sig || !same(sign(c, payload), sig)) return NextResponse.json({ superadmin: false, ...configured });
-  try {
-    const { exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
-    return NextResponse.json({ superadmin: typeof exp === "number" && exp > Date.now(), ...configured });
-  } catch { return NextResponse.json({ superadmin: false, ...configured }); }
+  const configured = { configured: !!cfg(), emailSet: !!clean(process.env.SUPERADMIN_EMAIL), passwordSet: !!clean(process.env.SUPERADMIN_PASSWORD) };
+  return NextResponse.json({ superadmin: await superadminFromCookie(), ...configured });
 }
 
 /** {email, password} → 200 and a signed cookie, or 401. */

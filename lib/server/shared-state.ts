@@ -134,3 +134,24 @@ export async function writeRow(expected: number, data: unknown): Promise<number 
   })) as { version: number }[];
   return rows.length ? next : null;
 }
+
+/* ───── private row: candidate names, contacts and password hashes (never sent to browsers as is) ───── */
+const PII_ROW = "pii";
+
+export async function readPrivate<T>(): Promise<T | null> {
+  if (pgUrl()) return pgSafe(async () => ((await q<{ data: T }>(`select data from public.${TABLE} where id = ${lit(PII_ROW)}`))[0]?.data ?? null));
+  const rows = (await call(`${TABLE}?id=eq.${PII_ROW}&select=data`)) as { data: T }[];
+  return rows[0]?.data ?? null;
+}
+
+/** Upsert, no versioning: entries are merged per user / per code (Postgres), so parallel writers keep each other's entries. */
+export async function writePrivate(data: unknown): Promise<void> {
+  if (pgUrl()) {
+    await pgSafe(() => q(`insert into public.${TABLE} (id, version, data, updated_at) values (${lit(PII_ROW)}, 0, ${lit(JSON.stringify(data))}::jsonb, now())
+      on conflict (id) do update set data = jsonb_build_object(
+        'users', coalesce(${TABLE}.data->'users', '{}'::jsonb) || coalesce(excluded.data->'users', '{}'::jsonb),
+        'cands', coalesce(${TABLE}.data->'cands', '{}'::jsonb) || coalesce(excluded.data->'cands', '{}'::jsonb)), updated_at = now()`));
+    return;
+  }
+  await call(`${TABLE}?on_conflict=id`, { method: "POST", body: JSON.stringify({ id: PII_ROW, version: 0, data, updated_at: new Date().toISOString() }), extra: { Prefer: "resolution=merge-duplicates,return=minimal" } });
+}
