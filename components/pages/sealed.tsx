@@ -1,6 +1,6 @@
 "use client";
 import { AlertTriangle, BadgeCheck, CalendarClock, Mail, MessageSquare, Video, CheckCircle2, ClipboardCheck, Copy, Dices, EyeOff, Fingerprint, Gavel, KeyRound, Lock, Megaphone, ReceiptText, RotateCcw, Send, Timer, ShieldAlert, Unlock, UserRound, Users } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useL, useTx } from "@/components/method-test";
 import { Badge, Button, Card, Input, Label, Table, Tabs, Td, Textarea, Th, useToast } from "@/components/ui/primitives";
 import { useNavigate, useQuery } from "@/lib/nav";
@@ -551,6 +551,9 @@ function ApplicantsCard({ c }: { c: SealedContest }) {
     } catch { toast.show(L("Server bilan aloqa yo‘q", "Нет связи с сервером"), "err"); }
     finally { setBusy(null); }
   };
+  // Interview time can be set from this list until the results are revealed.
+  const open = c.stage === "revealed";
+  const [planning, setPlanning] = useState<string | null>(null);
   return (
     <Card className="space-y-3 p-5 lg:col-span-2">
       <p className="flex items-center gap-2 font-semibold"><Users className="h-4 w-4 text-brand" />{L(`Arizalar (${c.candidates.length})`, `Заявки (${c.candidates.length})`)}</p>
@@ -562,19 +565,28 @@ function ApplicantsCard({ c }: { c: SealedContest }) {
               const iv = x.interview;
               const via = x.contactVia ?? (x.contact ? (x.contact.includes("@") ? "e-mail" : "SMS") : undefined);
               return (
-                <tr key={x.code}>
+                <Fragment key={x.code}>
+                <tr>
                   <Td className="font-mono text-xs">{x.code}</Td>
                   <Td>{x.test ? x.test.score : <span className="text-muted-foreground">—</span>}</Td>
-                  <Td className="text-xs">{iv ? whenText(iv.at, ru) : <span className="text-muted-foreground">{L("belgilanmagan", "не назначено")}</span>}</Td>
+                  <Td className="text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {iv ? whenText(iv.at, ru) : <span className="text-muted-foreground">{L("belgilanmagan", "не назначено")}</span>}
+                      {!open && <Button size="sm" variant="outline" onClick={() => setPlanning(planning === x.code ? null : x.code)}><CalendarClock className="h-4 w-4" />{planning === x.code ? L("Yopish", "Закрыть") : iv ? L("O‘zgartirish", "Изменить") : L("Vaqt belgilash", "Назначить время")}</Button>}
+                    </div>
+                  </Td>
                   <Td>{iv && via ? (
                     <Button size="sm" disabled={busy === x.code} variant={iv.sentAt ? "outline" : "default"} onClick={() => void send(x)}>{via === "e-mail" ? <Mail className="h-4 w-4" /> : <MessageSquare className="h-4 w-4" />}{iv.sentAt ? L("Qayta yuborish", "Отправить ещё раз") : via}</Button>
                   ) : <span className="text-xs text-muted-foreground">{iv ? L("aloqa yo‘q", "нет контакта") : "—"}</span>}</Td>
                 </tr>
+                {planning === x.code && !open && <tr><td colSpan={4} className="pb-3"><ScheduleInterview c={c} cand={x} /></td></tr>}
+                </Fragment>
               );
             })}</tbody>
           </Table>
         </div>
       )}
+      {open && c.candidates.some((x) => !x.interview) && <p className="text-xs text-muted-foreground">{L("Tanlov yakunlangan: suhbat vaqtini endi belgilab bo‘lmaydi. Vaqt natijalar ochilishidan oldin, «Suhbat» ustunidagi tugma orqali belgilanadi.", "Конкурс завершён: время собеседования уже нельзя назначить. Время назначается до раскрытия итогов, кнопкой в столбце «Собеседование».")}</p>}
       <p className="text-xs text-muted-foreground">{L("Arizalar faqat kod bilan ko‘rinadi: F.I.Sh. va telefon raqami serverda yopiq saqlanadi va brauzerga umuman yuborilmaydi. Shuning uchun kod ortida kim turganini administrator ham, komissiya ham bilmaydi. SMS / e-mail tugmasi taklifni nomzodning haqiqiy raqamiga tayyor matn bilan yuboradi, raqamni ko‘rsatmaydi. Ismlar faqat natijalar ochilgandan keyin “Natijalar”da chiqadi.", "Заявки видны только по коду: ФИО и телефон хранятся на сервере закрыто и в браузер вообще не передаются. Поэтому, кто стоит за кодом, не знает ни администратор, ни комиссия. Кнопка SMS / e-mail отправит приглашение на настоящий номер кандидата с готовым текстом, не показывая номер. Имена появятся только во вкладке «Итоги» после раскрытия.")}</p>
       {toast.node}
     </Card>
