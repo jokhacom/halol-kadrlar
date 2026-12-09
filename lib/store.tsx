@@ -303,6 +303,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch {}
   }, [rebase]);
 
+  /** Full reload from the server: after logging in, the server adds this user's own name and contacts. */
+  const refetch = useCallback(async () => {
+    // Wait until our own pending saves (e.g. the login entry) are written, then load the server's view.
+    for (let i = 0; i < 20; i++) {
+      if (server.current && !queue.current.length && !flushing.current) try {
+        const res = await fetch("/api/state?v=-1", { cache: "no-store" });
+        const body = await res.json();
+        if (res.ok && body.data && !queue.current.length && !flushing.current) { server.current = { version: body.version, shared: body.data }; rebase(); return; }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }, [rebase]);
+
+  /** Live site: passwords are checked by the server (hashes never reach the browser). */
+  const serverLogin = async (username: string, password: string, check = false): Promise<number> => {
+    try {
+      const res = await fetch("/api/auth/local", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password, check }) });
+      return res.status;
+    } catch { return 0; }
+  };
+
   useEffect(() => {
     let local: PersistState | null = null;
     try {
@@ -325,6 +346,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setSync("shared");
         liveRef.current = true;
         const loc = localPart(local ?? stateRef.current);
+        if (loc.sessionUserId && loc.sessionUserId !== SUPERADMIN_ID) {
+          const who = await fetch("/api/auth/local", { cache: "no-store" }).then((r) => r.json()).catch(() => ({}));
+          if (who.uid !== loc.sessionUserId) loc.sessionUserId = null;
+        }
         if (body.data?.clean) {
           server.current = { version: body.version, shared: body.data };
           setState({ ...cleanState(), ...body.data, riskConfig: { ...DEFAULT_RISK_CONFIG, ...(body.data.riskConfig ?? {}) }, ...loc });
@@ -386,7 +411,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const appendAudit = (s: PersistState, entries: RawAudit[]): PersistState => {
     const last = s.data.audit[s.data.audit.length - 1];
-    const chained = chainAudit(entries, (last?.seq ?? 0) + 1, last?.hash ?? "GENESIS");
+    // A candidate's name never goes into the shared log: the log is visible to staff, applications are worked by code.
+    const safe = entries.map((e) => (e.role === "candidate" ? { ...e, actorName: "Nomzod" } : e));
+    const chained = chainAudit(safe, (last?.seq ?? 0) + 1, last?.hash ?? "GENESIS");
     // Every human intervention automatically notifies the independent observer. This cannot be switched off from the UI.
     const alerts: ObserverAlert[] = chained
       .filter((e) => INTERVENTIONS.includes(e.action) && !s.data.competitions.find((c) => c.id === e.competitionId)?.simulated)
@@ -463,6 +490,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!known && res?.status === 401) return { ok: false, error: "Bu pochta Vercel’dagi SUPERADMIN_EMAIL bilan mos emas." };
       }
       const u = stateRef.current.data.users.find((x) => x.username === username.trim().toLowerCase());
+      // Live site: the server checks the password and sets a login cookie.
+      if (u?.selfRegistered && liveRef.current) {
+        const st = await serverLogin(u.username, password);
+        if (st === 429) return { ok: false, error: "Juda ko‘p urinish. 15 daqiqadan keyin qayta urining." };
+        if (st !== 200 || !u.active) return { ok: false, error: "Login yoki parol noto‘g‘ri." };
+        mutate((s) => appendAudit({ ...s, sessionUserId: u.id }, [{ ts: now(), actorId: u.id, actorName: u.fullName || u.username, role: u.role, action: "LOGIN", newValue: "local" }]));
+        void refetch();
+        return { ok: true };
+      }
       // Self-registered demo accounts exist only in this browser: verify locally.
       if (u?.selfRegistered) {
         const ok = u.active && u.localPasswordHash === (await hashLocalPassword(u.username, password));
@@ -484,7 +520,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     logout() {
-      if (!STATIC_PREVIEW) { fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); fetch("/api/auth/superadmin", { method: "DELETE" }).catch(() => {}); }
+      if (!STATIC_PREVIEW) { fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); fetch("/api/auth/superadmin", { method: "DELETE" }).catch(() => {}); fetch("/api/auth/local", { method: "DELETE" }).catch(() => {}); }
       setSaVerified(false);
       mutate((s) => ({ ...s, sessionUserId: null }));
     },
@@ -681,7 +717,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (newRole === "admin" && live && !superadmin) return deny("Administratorni faqat superadministrator tayinlaydi.");
       const u = stateRef.current.data.users.find((x) => x.id === userId)!;
       const a = actor();
-      mutate((st) => appendAudit({ ...st, data: { ...st.data, users: st.data.users.map((x) => (x.id === userId ? { ...x, role: newRole } : x)) } }, [{ ...a, ts: now(), action: "ROLE_CHANGED", field: u.fullName, oldValue: u.role, newValue: newRole }]));
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, users: st.data.users.map((x) => (x.id === userId ? { ...x, role: newRole } : x)) } }, [{ ...a, ts: now(), action: "ROLE_CHANGED", field: u.fullName || u.username, oldValue: u.role, newValue: newRole }]));
       return { ok: true };
     },
     toggleUser(userId) {
@@ -690,7 +726,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (userId === SUPERADMIN_ID) return deny("Superadministratorni bloklab bo‘lmaydi.");
       const u = stateRef.current.data.users.find((x) => x.id === userId)!;
       const a = actor();
-      mutate((st) => appendAudit({ ...st, data: { ...st.data, users: st.data.users.map((x) => (x.id === userId ? { ...x, active: !x.active } : x)) } }, [{ ...a, ts: now(), action: "ROLE_CHANGED", field: u.fullName, oldValue: u.active ? "faol" : "bloklangan", newValue: u.active ? "bloklangan" : "faol" }]));
+      mutate((st) => appendAudit({ ...st, data: { ...st.data, users: st.data.users.map((x) => (x.id === userId ? { ...x, active: !x.active } : x)) } }, [{ ...a, ts: now(), action: "ROLE_CHANGED", field: u.fullName || u.username, oldValue: u.active ? "faol" : "bloklangan", newValue: u.active ? "bloklangan" : "faol" }]));
       return { ok: true };
     },
     updateRetention(r) {
@@ -779,6 +815,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         { ts: now(), actorId: u.id, actorName: u.fullName, role: "candidate", action: "USER_REGISTERED", newValue: login },
         { ts: now(), actorId: u.id, actorName: u.fullName, role: "candidate", action: "LOGIN", newValue: "local" },
       ]));
+      if (liveRef.current) void (async () => {
+        for (let i = 0; i < 20; i++) {
+          await new Promise((r) => setTimeout(r, 700));
+          const st = await serverLogin(login, password);
+          if (st === 200) { void refetch(); return; }
+          if (st !== 404 && st !== 0) return;
+        }
+      })();
       return { ok: true };
     },
 
@@ -1082,7 +1126,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!user) return deny("Avval tizimga kiring.");
       if (!user.selfRegistered) return deny("Demo hisoblarning paroli o‘zgartirilmaydi.");
       if (newPassword.length < 6 || newPassword.length > 128) return deny("Yangi parol kamida 6 belgi bo‘lishi kerak.");
-      if (user.localPasswordHash !== (await hashLocalPassword(user.username, oldPassword))) return deny("Joriy parol noto‘g‘ri.");
+      if (liveRef.current ? (await serverLogin(user.username, oldPassword, true)) !== 200 : user.localPasswordHash !== (await hashLocalPassword(user.username, oldPassword))) return deny("Joriy parol noto‘g‘ri.");
       const hash = await hashLocalPassword(user.username, newPassword);
       const a = actor();
       const uid = user.id;
