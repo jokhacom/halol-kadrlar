@@ -146,6 +146,28 @@ export function maskCode(code: string, keep = 2): string {
   return pre + "•".repeat(Math.max(0, body.length - keep)) + body.slice(-keep);
 }
 
+/**
+ * Name as staff see it before the results are revealed: only initials ("M*** J***").
+ * The length of each word is hidden too, so a name cannot be guessed from it.
+ */
+export function maskName(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return parts.length ? parts.map((w) => w[0].toUpperCase() + "***").join(" ") : "—";
+}
+
+/** Phone or e-mail as staff see it before the reveal: "+998 90 *** ** 34", "m***@gmail.com". */
+export function maskContact(contact: string): string {
+  const v = contact.trim();
+  if (v.includes("@")) {
+    const [user, domain] = [v.slice(0, v.indexOf("@")), v.slice(v.indexOf("@") + 1)];
+    return (user[0] ?? "") + "***@" + domain;
+  }
+  const d = v.replace(/\D/g, "");
+  if (d.length < 4) return "***";
+  const last = d.slice(-2);
+  return d.startsWith("998") && d.length >= 12 ? `+998 ${d.slice(3, 5)} *** ** ${last}` : `*** ** ${last}`;
+}
+
 /** Commit–reveal lottery: the key is random, its hash is published before anyone knows the key. */
 export const commitSeed = (seed: string) => sha256(seed);
 export const newSeed = () => randomSalt();
