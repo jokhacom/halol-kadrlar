@@ -560,6 +560,7 @@ function ApplicantsCard({ c }: { c: SealedContest }) {
   const toast = useToast();
   const ru = L("uz", "ru") === "ru";
   const [busy, setBusy] = useState<string | null>(null);
+  const [planning, setPlanning] = useState<string | null>(null);
   if (!s.allows("settings:manage")) return null;
   // Live site: the browser has no phone or e-mail at all. The server returns the SMS / e-mail link
   // for this code and the page opens it at once, without showing the number.
@@ -586,7 +587,6 @@ function ApplicantsCard({ c }: { c: SealedContest }) {
   };
   // Interview time can be set from this list until the results are revealed.
   const open = c.stage === "revealed";
-  const [planning, setPlanning] = useState<string | null>(null);
   return (
     <Card className="space-y-3 p-5 lg:col-span-2">
       <p className="flex items-center gap-2 font-semibold"><Users className="h-4 w-4 text-brand" />{L(`Arizalar (${c.candidates.length})`, `Заявки (${c.candidates.length})`)}</p>
