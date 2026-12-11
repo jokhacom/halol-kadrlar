@@ -8,7 +8,7 @@ import { fnvHash } from "./rng";
 import { DEFAULT_TEST_TIME_LIMIT_SEC, scoreTest, TEST_QUESTIONS } from "./test-bank";
 import { DEMO_ASSESSMENTS, type AssessmentInput } from "./integrity";
 import { DEFAULT_METHODOLOGY, type Methodology } from "./methodology";
-import { commitSeed, demoContest, drawCommittee, emptyContest, type Evaluator, hhImport, isRecused, newApplicationCode, newMeetingLink, newSeed, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type InterviewQ, type SealedContest } from "./sealed";
+import { appendSeal, commitSeed, demoContest, drawCommittee, emptyContest, type Evaluator, hhImport, isRecused, newApplicationCode, newMeetingLink, newSeed, makeSeal, POOL, QUESTION_BANK, USER_EVALUATOR, type InterviewQ, type SealedContest } from "./sealed";
 import type {
   AccessLog, AppealStatus, AuditEntry, COIDeclaration, Candidate, CaseStatus, Competition, InterviewCriterion,
   InvestigationCase, Role, Stage, User, Weights,
@@ -173,7 +173,12 @@ interface StoreApi extends PersistState {
   changePassword: (oldPassword: string, newPassword: string) => Promise<ActionResult>;
   markInviteSent: (code: string, via: "SMS" | "e-mail") => ActionResult;
   submitSealedTest: (code: string, correct: number, total: number, durationSec: number, meta?: { tabLeaves: number; timeouts: number; perQuestionSec: number }) => ActionResult & { score?: number };
-  sealInterview: (code: string, answers: number[]) => ActionResult & { hash?: string };
+  sealInterview: (code: string, answers: number[], note?: string) => ActionResult & { hash?: string };
+  /** committee member: "I know this candidate" — stops scoring that code, the observer sees it */
+  declareConflict: (code: string, reason: string) => ActionResult;
+  /** candidate: appeal about their own application; auditor answers it */
+  appealSealed: (code: string, text: string) => ActionResult;
+  answerSealedAppeal: (id: string, answer: string) => ActionResult;
   changeSeal: (code: string, answers: number[], reason: string) => ActionResult & { hash?: string };
   revealSealed: () => ActionResult;
   resetSealed: () => void;
@@ -342,7 +347,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const body = await res.json();
         if (cancelled) return;
         if (!body.configured) { setSync("local"); return; }
-        if (!res.ok) { setSync("shared"); setSyncError(body.error ?? "Ошибка базы"); return; }
+        if (!res.ok) { liveRef.current = true; setState((cur) => ({ ...cleanState(), ...localPart(cur) })); setSync("shared"); setSyncError(body.error ?? "Ошибка базы"); return; }
         setSync("shared");
         liveRef.current = true;
         const loc = localPart(local ?? stateRef.current);
@@ -1047,7 +1052,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, candidates: st.sealed.candidates.map((x) => (x.code === code ? { ...x, test: { score, correct, total, durationSec, at: ts, ...meta } } : x)) } }, [{ ...a, ...(a.actorId === "anon" ? { actorName: code, role: "candidate" as const } : {}), ts, action: "TEST_SUBMITTED", field: code, newValue: String(score), reason: `${correct}/${total}, ${durationSec} s (avtomatik)${meta ? `; sahifadan chiqish: ${meta.tabLeaves}; vaqt tugagan savollar: ${meta.timeouts}` : ""}` }]));
       return { ok: true, score };
     },
-    sealInterview(code, answers) {
+    sealInterview(code, answers, note) {
       const c = stateRef.current.sealed;
       const eid = evaluatorOf(user);
       if (!eid || !c.committee.includes(eid)) return deny("Siz ushbu tanlov komissiyasiga qur'a bilan tushmagansiz.");
@@ -1055,11 +1060,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (isRecused(c, code, eid)) return deny("Tizim sizni bu kod bo‘yicha manfaatlar to‘qnashuvi sababli chetlatdi.");
       if (answers.length !== c.questions.length || answers.some((x) => !Number.isInteger(x) || x < 1 || x > 5)) return deny("Har bir savolga 1–5 ball qo‘ying.");
       if (c.seals.some((s) => s.code === code && s.evaluatorId === eid)) return deny("Ball allaqachon muhrlangan. O‘zgartirish faqat sabab bilan.");
-      const prev = c.seals[c.seals.length - 1]?.hash ?? "GENESIS";
-      const seal = makeSeal({ id: `S-${c.seals.length + 1}`, code, evaluatorId: eid, answers, ts: now(), version: 1, prevHash: prev });
+      const why = (note ?? "").trim().slice(0, 600);
+      if (why.length < 10) return deny("Bahoni qisqacha izohlang (kamida 10 belgi): nima uchun shu ball.");
+      const ts = now();
       const a = actor();
-      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, seals: [...st.sealed.seals, seal] } }, [{ ...a, ts: seal.ts, action: "EVALUATION_SUBMITTED", field: `Suhbat ${code} (muhrlandi)`, newValue: `${answers.join("/")} · ${seal.hash.slice(0, 12)}` }]));
-      return { ok: true, hash: seal.hash };
+      // The seal is built from the contest as it is when the change is applied (also after someone else saved first),
+      // so parallel seals by different members never break the chain.
+      const draft = { code, evaluatorId: eid, answers, ts, note: why };
+      const preview = appendSeal(c, draft).seal;
+      mutate((st) => {
+        if (st.sealed.id !== c.id || st.sealed.seals.some((x) => x.code === code && x.evaluatorId === eid)) return st;
+        const { contest, seal } = appendSeal(st.sealed, draft);
+        return appendAudit({ ...st, sealed: contest }, [{ ...a, ts, action: "EVALUATION_SUBMITTED", field: `Suhbat ${code} (muhrlandi)`, newValue: `${answers.join("/")} · ${seal.hash.slice(0, 12)}`, reason: why }]);
+      });
+      return { ok: true, hash: preview.hash };
     },
     changeSeal(code, answers, reason) {
       const c = stateRef.current.sealed;
@@ -1069,13 +1083,59 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const old = [...c.seals].reverse().find((s) => s.code === code && s.evaluatorId === eid);
       if (!old) return deny("Avval ballni muhrlang.");
       if (answers.join() === old.answers.join()) return deny("Ball o‘zgarmadi.");
-      const prev = c.seals[c.seals.length - 1].hash;
+      if (c.stage === "revealed") return deny("Natijalar e'lon qilingan: endi ballni o‘zgartirib bo‘lmaydi.");
       const sum = (x: number[]) => x.reduce((p, q) => p + q, 0);
       const toPct = (x: number[]) => Math.round((sum(x) / (x.length * 5)) * 100);
-      const seal = makeSeal({ id: `S-${c.seals.length + 1}`, code, evaluatorId: eid, answers, ts: now(), version: old.version + 1, prevHash: prev, change: { reason: reason.trim(), prevSealId: old.id, from: toPct(old.answers), to: toPct(answers) } });
+      const ts = now();
+      const draft = { code, evaluatorId: eid, answers, ts, ...(old.note ? { note: old.note } : {}), change: { reason: reason.trim(), prevSealId: old.id, from: toPct(old.answers), to: toPct(answers) } };
+      const preview = appendSeal(c, draft).seal;
       const a = actor();
-      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, seals: [...st.sealed.seals, seal] } }, [{ ...a, ts: seal.ts, action: "SCORE_MODIFIED", field: `Suhbat ${code} (muhrdan keyin)`, oldValue: `${toPct(old.answers)}`, newValue: `${toPct(answers)}`, reason: reason.trim(), afterFinalization: c.stage === "revealed" }]));
-      return { ok: true, hash: seal.hash };
+      mutate((st) => {
+        if (st.sealed.id !== c.id) return st;
+        const { contest } = appendSeal(st.sealed, draft);
+        return appendAudit({ ...st, sealed: contest }, [{ ...a, ts, action: "SCORE_MODIFIED", field: `Suhbat ${code} (muhrdan keyin)`, oldValue: `${toPct(old.answers)}`, newValue: `${toPct(answers)}`, reason: reason.trim() }]);
+      });
+      return { ok: true, hash: preview.hash };
+    },
+    declareConflict(code, reason) {
+      const c = stateRef.current.sealed;
+      const eid = evaluatorOf(user);
+      if (!eid || !c.committee.includes(eid)) return deny("Siz ushbu tanlov komissiyasida emassiz.");
+      if (!c.candidates.some((x) => x.code === code)) return deny("Kod topilmadi.");
+      if (c.stage === "revealed") return deny("Natijalar e'lon qilingan.");
+      if (c.seals.some((x) => x.code === code && x.evaluatorId === eid)) return deny("Siz bu kodni allaqachon baholagansiz. To‘qnashuvni kuzatuvchiga yozma xabar qiling.");
+      const why = reason.trim().slice(0, 300);
+      if (why.length < 5) return deny("Sababni qisqacha yozing (masalan: “qo‘shnim”, “sobiq hamkasbim”).");
+      const ts = now();
+      const a = actor();
+      mutate((st) => (st.sealed.recusals ?? []).some((r) => r.code === code && r.evaluatorId === eid) ? st
+        : appendAudit({ ...st, sealed: { ...st.sealed, recusals: [...(st.sealed.recusals ?? []), { code, evaluatorId: eid, reason: why, ts }] } }, [{ ...a, ts, action: "COI_DECLARED", field: `${c.id} · ${code}`, newValue: "O‘zini chetlatdi", reason: why }]));
+      return { ok: true };
+    },
+    appealSealed(code, text) {
+      const c = stateRef.current.sealed;
+      const cand = c.candidates.find((x) => x.code === code);
+      if (!cand) return deny("Ariza topilmadi.");
+      if (live && (!user || cand.userId !== user.id)) return deny("Apellyatsiyani faqat ariza egasi beradi.");
+      const body = text.trim().slice(0, 1000);
+      if (body.length < 10) return deny("Apellyatsiya matnini yozing (kamida 10 belgi).");
+      if ((c.appeals ?? []).filter((x) => x.code === code && x.status === "new").length) return deny("Sizning apellyatsiyangiz ko‘rib chiqilmoqda.");
+      const ts = now();
+      const id = `AP-${Date.now().toString(36).toUpperCase()}`;
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, appeals: [...(st.sealed.appeals ?? []), { id, code, text: body, ts, status: "new" }] } }, [{ ...a, actorName: "Nomzod", ts, action: "APPEAL_SUBMITTED", field: code, newValue: body.slice(0, 300), reason: id }]));
+      return { ok: true };
+    },
+    answerSealedAppeal(id, answer) {
+      if (!(role === "auditor" || superadmin)) return deny("Apellyatsiyaga mustaqil kuzatuvchi javob beradi.");
+      const ap = (stateRef.current.sealed.appeals ?? []).find((x) => x.id === id);
+      if (!ap) return deny("Apellyatsiya topilmadi.");
+      const body = answer.trim().slice(0, 1000);
+      if (body.length < 10) return deny("Javobni yozing (kamida 10 belgi).");
+      const ts = now();
+      const a = actor();
+      mutate((st) => appendAudit({ ...st, sealed: { ...st.sealed, appeals: (st.sealed.appeals ?? []).map((x) => (x.id === id ? { ...x, status: "answered" as const, answer: body, answeredBy: a.actorName, answeredAt: ts } : x)) } }, [{ ...a, ts, action: "APPEAL_UPDATED", field: `${ap.code} · ${id}`, newValue: "Javob berildi", reason: body.slice(0, 300) }]));
+      return { ok: true };
     },
     scheduleInterview(code, atIso, link) {
       const c = stateRef.current.sealed;

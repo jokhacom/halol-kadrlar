@@ -63,7 +63,13 @@ export interface Seal {
   prevHash: string; hash: string;
   /** when version > 1 */
   change?: { reason: string; prevSealId: string; from: number; to: number };
+  /** the member's written explanation of the score (sealed together with it) */
+  note?: string;
 }
+/** A committee member's own declaration: "I know this candidate" — the member stops scoring that code. */
+export interface Recusal { code: string; evaluatorId: string; reason: string; ts: string }
+/** A candidate's appeal and the independent observer's answer. */
+export interface Appeal { id: string; code: string; text: string; ts: string; status: "new" | "answered"; answer?: string; answeredBy?: string; answeredAt?: string }
 export interface HhApplicant { id: string; name: string; channel: "SMS" | "e-mail"; importedAt: string; invitedAt: string }
 export interface CoiFlag { code: string; evaluatorId: string; field: Txt; value: string }
 export interface SealedContest {
@@ -78,6 +84,8 @@ export interface SealedContest {
   weights: { test: number; interview: number };
   /** Live site: snapshot of the real committee accounts in the pool (the demo uses POOL). */
   members?: Evaluator[];
+  recusals?: Recusal[];
+  appeals?: Appeal[];
 }
 
 const t = (ru: string, uz: string): Txt => ({ ru, uz });
@@ -184,9 +192,23 @@ export function drawCommittee(pool: string[], seed: string, n: number, mustInclu
 }
 
 export function sealPayload(s: Omit<Seal, "hash">): string {
-  return [s.id, s.code, s.evaluatorId, s.answers.join(","), s.ts, s.version, s.prevHash, s.change ? `${s.change.prevSealId}|${s.change.reason}` : ""].join("|");
+  const base = [s.id, s.code, s.evaluatorId, s.answers.join(","), s.ts, s.version, s.prevHash, s.change ? `${s.change.prevSealId}|${s.change.reason}` : ""];
+  // The written explanation is sealed too (older seals without one keep their original hash).
+  return (s.note ? [...base, s.note] : base).join("|");
 }
 export function makeSeal(s: Omit<Seal, "hash">): Seal { return { ...s, hash: sha256(sealPayload(s)) }; }
+
+/**
+ * Adds a seal at the current end of the chain. Number and link to the previous seal are taken from the
+ * contest as it is now, so two members sealing at the same moment still produce one unbroken chain.
+ */
+export function appendSeal(c: SealedContest, draft: Omit<Seal, "hash" | "id" | "prevHash" | "version">): { contest: SealedContest; seal: Seal } {
+  const last = c.seals[c.seals.length - 1];
+  const before = [...c.seals].reverse().find((s) => s.code === draft.code && s.evaluatorId === draft.evaluatorId);
+  const seal = makeSeal({ ...draft, id: `S-${c.seals.length + 1}`, version: (before?.version ?? 0) + 1, prevHash: last?.hash ?? "GENESIS",
+    ...(draft.change && before ? { change: { ...draft.change, prevSealId: before.id, from: sealScore(before) } } : {}) });
+  return { contest: { ...c, seals: [...c.seals, seal] }, seal };
+}
 
 /** Re-verify the whole chain: any edited or deleted seal breaks every hash after it. */
 export function verifyChain(seals: Seal[]): { ok: boolean; brokenAt?: string } {
@@ -218,13 +240,32 @@ export function coiFlags(c: SealedContest): CoiFlag[] {
     if (!e) continue;
     const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
     const stem = (s: string) => s.toLowerCase().replace(/(ova|ov|eva|ev|a)$/, "");
-    if ((cand.surname && e.surname && stem(cand.surname) === stem(e.surname)) || cand.coiSurname?.includes(eid)) out.push({ code: cand.code, evaluatorId: eid, field: t("Одинаковая фамилия", "Bir xil familiya"), value: e.surname });
-    else if (cand.employer && e.employer && same(cand.employer, e.employer)) out.push({ code: cand.code, evaluatorId: eid, field: t("Общее прошлое место работы", "Umumiy oldingi ish joyi"), value: e.employer });
+    const declared = c.recusals?.find((r) => r.code === cand.code && r.evaluatorId === eid);
+    if (declared) out.push({ code: cand.code, evaluatorId: eid, field: t("Член комиссии сам заявил конфликт", "A'zo o‘zi to‘qnashuvni ma'lum qildi"), value: declared.reason });
+    else if (cand.employer && e.employer && same(cand.employer, e.employer)) out.push({ code: cand.code, evaluatorId: eid, field: t("Общее место работы", "Umumiy ish joyi"), value: e.employer });
+    else if ((cand.surname && e.surname && stem(cand.surname) === stem(e.surname)) || cand.coiSurname?.includes(eid)) out.push({ code: cand.code, evaluatorId: eid, field: t("Совпадение фамилии (не доказательство родства, проверить вручную)", "Familiya mosligi (qarindoshlik isboti emas, qo‘lda tekshiring)"), value: e.surname });
     else if (cand.district && e.district && same(cand.district, e.district)) out.push({ code: cand.code, evaluatorId: eid, field: t("Один район проживания", "Bir yashash tumani"), value: e.district });
   }
   return out;
 }
-export const isRecused = (c: SealedContest, code: string, eid: string) => coiFlags(c).some((f) => f.code === code && f.evaluatorId === eid && f.field.ru !== "Один район проживания");
+/** Recused: the member declared a conflict, or works at the candidate's (former) employer. A surname or district match is only shown to the observer. */
+export const isRecused = (c: SealedContest, code: string, eid: string) =>
+  !!c.recusals?.some((r) => r.code === code && r.evaluatorId === eid) ||
+  coiFlags(c).some((f) => f.code === code && f.evaluatorId === eid && f.field.ru === "Общее место работы");
+
+/** Where the contest stands, for the "what's next" card: one number per step. */
+export function progress(c: SealedContest) {
+  const cur = currentSeals(c);
+  const pairs = c.candidates.flatMap((cand) => c.committee.filter((e) => !isRecused(c, cand.code, e)).map((e) => ({ code: cand.code, eid: e })));
+  const done = pairs.filter((p) => cur.some((s) => s.code === p.code && s.evaluatorId === p.eid));
+  const byMember = c.committee.map((e) => ({ eid: e, todo: pairs.filter((p) => p.eid === e && !done.includes(p)).map((p) => p.code), total: pairs.filter((p) => p.eid === e).length }));
+  return {
+    announced: !!c.id, drawn: c.committee.length > 0, applications: c.candidates.length,
+    tested: c.candidates.filter((x) => x.test).length, scheduled: c.candidates.filter((x) => x.interview).length,
+    sealsDone: done.length, sealsNeeded: pairs.length, byMember, revealed: c.stage === "revealed",
+    appealsOpen: (c.appeals ?? []).filter((a) => a.status === "new").length,
+  };
+}
 
 export interface FavorFlag { code: string; evaluatorId: string; own: number; others: number; gap: number; changedUp: boolean }
 /** "Тянет своего": one member scores a candidate far above the others, or raised a sealed score. */

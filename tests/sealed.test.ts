@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { coiFlags, demoContest, drawCheck, hhGap, hhImport, favorFlags, isRecused, makeCode, makeSeal, maskCode, newApplicationCode, receipt, sha256, verifyChain, type Seal } from "../lib/sealed.ts";
+import { appendSeal, coiFlags, progress, demoContest, drawCheck, hhGap, hhImport, favorFlags, isRecused, makeCode, makeSeal, maskCode, newApplicationCode, receipt, sha256, verifyChain, type Seal } from "../lib/sealed.ts";
 
 test("sha256 matches node crypto", () => {
   for (const s of ["", "abc", "Балл, который нельзя тихо поменять", "x".repeat(1000)]) assert.equal(sha256(s), createHash("sha256").update(s).digest("hex"));
@@ -36,11 +36,38 @@ test("an open change is visible on the receipt and raises the favouritism flag",
   assert.ok(favorFlags(c).some((f) => f.code === code && f.evaluatorId === "E01" && f.changedUp));
 });
 
-test("same surname is detected and the member is recused automatically", () => {
+test("same surname is only a signal for the observer, never an automatic recusal (no inferring kinship)", () => {
   const c = demoContest();
   const aziz = c.candidates.find((x) => x.fullName === "Aziz Karimov")!;
   assert.ok(coiFlags(c).some((f) => f.code === aziz.code && f.evaluatorId === "E02"));
-  assert.ok(isRecused(c, aziz.code, "E02"));
+  assert.equal(isRecused(c, aziz.code, "E02"), false);
+});
+
+test("a declared conflict or a shared employer takes the member off that code", () => {
+  const c = demoContest();
+  const code = c.candidates[0].code;
+  assert.ok(isRecused({ ...c, recusals: [{ code, evaluatorId: "E01", reason: "сосед", ts: "t" }] }, code, "E01"));
+  const bobur = c.candidates.find((x) => x.employer === "TDTrU")!;
+  assert.ok(isRecused({ ...c, committee: [...c.committee, "E05"] }, bobur.code, "E05"));
+});
+
+test("two members sealing at the same moment still give one unbroken chain", () => {
+  const base = demoContest();
+  const [a, b] = base.candidates;
+  // both browsers start from the same state; the second one is re-applied on top of the first (409 → rebase)
+  const first = appendSeal(base, { code: a.code, evaluatorId: "E01", answers: [3, 3, 3, 3, 3], ts: "t1", note: "ok answers" }).contest;
+  const both = appendSeal(first, { code: b.code, evaluatorId: "E02", answers: [4, 4, 4, 4, 4], ts: "t2", note: "good answers" }).contest;
+  assert.ok(verifyChain(both.seals).ok);
+  assert.deepEqual(both.seals.map((x) => x.id), ["S-1", "S-2"]);
+  const changed = appendSeal(both, { code: a.code, evaluatorId: "E01", answers: [5, 5, 5, 5, 5], ts: "t3", change: { reason: "пересмотрел ответ", prevSealId: "?", from: 0, to: 100 } }).contest;
+  const last = changed.seals[2];
+  assert.equal(last.version, 2); assert.equal(last.change?.prevSealId, "S-1"); assert.equal(last.change?.from, 60);
+  assert.ok(verifyChain(changed.seals).ok);
+  // the written explanation is sealed: editing it breaks the chain
+  assert.equal(verifyChain([{ ...both.seals[0], note: "edited" }, both.seals[1]]).ok, false);
+  const p = progress(both);
+  assert.equal(p.sealsDone, 2);
+  assert.ok(p.sealsNeeded > 2);
 });
 
 test("every application gets a fresh code; the candidate sees only the tail", () => {
